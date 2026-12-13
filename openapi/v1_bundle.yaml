@@ -179,7 +179,7 @@ paths:
       description: Retrieve payment chains
       operationId: GetPaymentOrderChains
       parameters:
-        - $ref: '#/components/parameters/OrderStatusQueryParam'
+        - $ref: '#/components/parameters/PaymentOrderChainStatusQueryParam'
       responses:
         '200':
           $ref: '#/components/responses/DataPaymentOrderChainList'
@@ -559,15 +559,20 @@ components:
           type: string
           description: |
             Optional reference for the transaction. This value connects a request to a transaction and can be used to identify the transaction and notify the recipient of the transfer.
-    OrderStatus:
+    PaymentOrderChainStatus:
       type: string
       enum:
         - OPEN
-        - PARTIAL
         - FILLED
         - CANCELLED
+        - FAILED
+      x-enum-varnames:
+        - PaymentChainOpen
+        - PaymentChainFilled
+        - PaymentChainCancelled
+        - PaymentChainFailed
       description: |
-        Symbol Type: * `OPEN` - incomplete order * `PARTIAL` - partial order * `FILLED` - filled order * `CANCELLED` - cancelled order
+        Payment chain status: * `OPEN` - incomplete chain * `FILLED` - every leg done * `CANCELLED` - cancelled by the user * `FAILED` - stopped by the system; when a leg was rejected, see that leg's rejection_reason (a FAILED chain may have no rejected leg and no reason)
     LegStatus:
       type: string
       enum:
@@ -578,6 +583,20 @@ components:
         - CHAIN_LEG_CANCELLED
         - CHAIN_LEG_REJECTED
         - CHAIN_LEG_SKIPPED
+    PaymentOrderChainLegRejectionReason:
+      type: string
+      enum:
+        - execution_window_expired
+        - slippage_exceeded
+        - order_failed
+        - internal
+      x-enum-varnames:
+        - LegRejectionExecutionWindowExpired
+        - LegRejectionSlippageExceeded
+        - LegRejectionOrderFailed
+        - LegRejectionInternal
+      description: |
+        Reason a chain leg was rejected: * `execution_window_expired` - the leg was not executed within its execution window * `slippage_exceeded` - the execution price moved beyond the allowed slippage * `order_failed` - the leg's order failed * `internal` - any other cause (never raw text)
     PaymentOrderChainLegExecutionDetails:
       type: object
       required:
@@ -608,9 +627,11 @@ components:
         completed_at:
           type: string
         rejection_reason:
-          type: string
+          description: Set only on a rejected leg.
+          $ref: '#/components/schemas/PaymentOrderChainLegRejectionReason'
     PaymentOrderChain:
       type: object
+      description: 'Fee rules: trading fees are charged on the first trade (leg 1) only; later legs pay no trading fee. A chain that ends in a transfer also pays the 100 XIFR transfer fee. A taker buying XIFR pays no taker fee.'
       required:
         - status
         - guid
@@ -619,7 +640,7 @@ components:
         guid:
           type: string
         status:
-          $ref: '#/components/schemas/OrderStatus'
+          $ref: '#/components/schemas/PaymentOrderChainStatus'
         orders:
           type: array
           items:
@@ -724,6 +745,15 @@ components:
       type: array
       items:
         $ref: '#/components/schemas/PatchCommand'
+    OrderStatus:
+      type: string
+      enum:
+        - OPEN
+        - PARTIAL
+        - FILLED
+        - CANCELLED
+      description: |
+        Symbol Type: * `OPEN` - incomplete order * `PARTIAL` - partial order * `FILLED` - filled order * `CANCELLED` - cancelled order
     BookOrder:
       type: object
       required:
@@ -975,12 +1005,14 @@ components:
       schema:
         type: string
       description: The uuid transaction identifier
-    OrderStatusQueryParam:
+    PaymentOrderChainStatusQueryParam:
       in: query
       name: status
       required: false
       schema:
-        $ref: '#/components/schemas/OrderStatus'
+        $ref: '#/components/schemas/PaymentOrderChainStatus'
+      description: |
+        Filters by chain status. FAILED returns only failed chains, CANCELLED only user-cancelled chains.
     PaymentPathParam:
       in: path
       name: paymentID
@@ -988,6 +1020,12 @@ components:
       schema:
         type: string
       description: The uuid payment identifier
+    OrderStatusQueryParam:
+      in: query
+      name: status
+      required: false
+      schema:
+        $ref: '#/components/schemas/OrderStatus'
     OrderPathParam:
       in: path
       name: orderID

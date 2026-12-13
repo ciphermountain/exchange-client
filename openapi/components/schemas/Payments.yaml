@@ -20,6 +20,42 @@ LegStatus:
   - CHAIN_LEG_CANCELLED
   - CHAIN_LEG_REJECTED
   - CHAIN_LEG_SKIPPED
+PaymentOrderChainStatus:
+  type: string
+  enum:
+  - OPEN
+  - FILLED
+  - CANCELLED
+  - FAILED
+  x-enum-varnames:
+  - PaymentChainOpen
+  - PaymentChainFilled
+  - PaymentChainCancelled
+  - PaymentChainFailed
+  description: >
+    Payment chain status:
+    * `OPEN` - incomplete chain
+    * `FILLED` - every leg done
+    * `CANCELLED` - cancelled by the user
+    * `FAILED` - stopped by the system; when a leg was rejected, see that leg's rejection_reason (a FAILED chain may have no rejected leg and no reason)
+PaymentOrderChainLegRejectionReason:
+  type: string
+  enum:
+  - execution_window_expired
+  - slippage_exceeded
+  - order_failed
+  - internal
+  x-enum-varnames:
+  - LegRejectionExecutionWindowExpired
+  - LegRejectionSlippageExceeded
+  - LegRejectionOrderFailed
+  - LegRejectionInternal
+  description: >
+    Reason a chain leg was rejected:
+    * `execution_window_expired` - the leg was not executed within its execution window
+    * `slippage_exceeded` - the execution price moved beyond the allowed slippage
+    * `order_failed` - the leg's order failed
+    * `internal` - any other cause (never raw text)
 PaymentOrderChainLegExecutionDetails:
   type: object
   required:
@@ -50,9 +86,14 @@ PaymentOrderChainLegExecutionDetails:
     completed_at:
       type: string
     rejection_reason:
-      type: string
+      description: Set only on a rejected leg.
+      $ref: '#/PaymentOrderChainLegRejectionReason'
 PaymentOrderChain:
   type: object
+  description: >-
+    Fee rules: trading fees are charged on the first trade (leg 1) only; later legs pay no trading fee.
+    A chain that ends in a transfer also pays the 100 XIFR transfer fee.
+    A taker buying XIFR pays no taker fee.
   required:
   - status
   - guid
@@ -61,7 +102,7 @@ PaymentOrderChain:
     guid:
       type: string
     status:
-      $ref: './Orders.yaml#/OrderStatus'
+      $ref: '#/PaymentOrderChainStatus'
     orders:
       type: array
       items:
