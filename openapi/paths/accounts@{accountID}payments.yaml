@@ -6,7 +6,7 @@ paths:
       description: Retrieve payment chains
       operationId: GetPaymentOrderChains
       parameters:
-        - $ref: '../components/parameters/OrderStatus.yaml#/OrderStatusQueryParam'
+        - $ref: '../components/parameters/PaymentOrderChainStatus.yaml#/PaymentOrderChainStatusQueryParam'
       responses:
         200:
           $ref: '../components/responses/DataPaymentOrderChainList.yaml'

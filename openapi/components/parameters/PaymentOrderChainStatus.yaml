@@ -1,0 +1,8 @@
+PaymentOrderChainStatusQueryParam:
+  in: query
+  name: status
+  required: false
+  schema:
+    $ref: '../schemas/Payments.yaml#/PaymentOrderChainStatus'
+  description: >
+    Filters by chain status. FAILED returns only failed chains, CANCELLED only user-cancelled chains.

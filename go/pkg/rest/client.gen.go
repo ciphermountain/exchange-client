@@ -146,6 +146,54 @@ func (e OrderTypeName) Valid() bool {
 	}
 }
 
+// Defines values for PaymentOrderChainLegRejectionReason.
+const (
+	LegRejectionExecutionWindowExpired PaymentOrderChainLegRejectionReason = "execution_window_expired"
+	LegRejectionInternal               PaymentOrderChainLegRejectionReason = "internal"
+	LegRejectionOrderFailed            PaymentOrderChainLegRejectionReason = "order_failed"
+	LegRejectionSlippageExceeded       PaymentOrderChainLegRejectionReason = "slippage_exceeded"
+)
+
+// Valid indicates whether the value is a known member of the PaymentOrderChainLegRejectionReason enum.
+func (e PaymentOrderChainLegRejectionReason) Valid() bool {
+	switch e {
+	case LegRejectionExecutionWindowExpired:
+		return true
+	case LegRejectionInternal:
+		return true
+	case LegRejectionOrderFailed:
+		return true
+	case LegRejectionSlippageExceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PaymentOrderChainStatus.
+const (
+	PaymentChainCancelled PaymentOrderChainStatus = "CANCELLED"
+	PaymentChainFailed    PaymentOrderChainStatus = "FAILED"
+	PaymentChainFilled    PaymentOrderChainStatus = "FILLED"
+	PaymentChainOpen      PaymentOrderChainStatus = "OPEN"
+)
+
+// Valid indicates whether the value is a known member of the PaymentOrderChainStatus enum.
+func (e PaymentOrderChainStatus) Valid() bool {
+	switch e {
+	case PaymentChainCancelled:
+		return true
+	case PaymentChainFailed:
+		return true
+	case PaymentChainFilled:
+		return true
+	case PaymentChainOpen:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RecipientType.
 const (
 	LOCAL  RecipientType = "LOCAL"
@@ -416,28 +464,33 @@ type PatchCommand struct {
 // PatchCommandList defines model for PatchCommandList.
 type PatchCommandList = []PatchCommand
 
-// PaymentOrderChain defines model for PaymentOrderChain.
+// PaymentOrderChain Fee rules: trading fees are charged on the first trade (leg 1) only; later legs pay no trading fee. A chain that ends in a transfer also pays the 100 XIFR transfer fee. A taker buying XIFR pays no taker fee.
 type PaymentOrderChain struct {
 	Guid   string                                 `json:"guid"`
 	Orders []PaymentOrderChainLegExecutionDetails `json:"orders"`
 
-	// Status Symbol Type: * `OPEN` - incomplete order * `PARTIAL` - partial order * `FILLED` - filled order * `CANCELLED` - cancelled order
-	Status     OrderStatus `json:"status"`
-	TransferID *string     `json:"transferID,omitempty"`
+	// Status Payment chain status: * `OPEN` - incomplete chain * `FILLED` - every leg done * `CANCELLED` - cancelled by the user * `FAILED` - stopped by the system; when a leg was rejected, see that leg's rejection_reason (a FAILED chain may have no rejected leg and no reason)
+	Status     PaymentOrderChainStatus `json:"status"`
+	TransferID *string                 `json:"transferID,omitempty"`
 }
 
 // PaymentOrderChainLegExecutionDetails defines model for PaymentOrderChainLegExecutionDetails.
 type PaymentOrderChainLegExecutionDetails struct {
-	CompletedAt              string    `json:"completed_at"`
-	ExecutedAvgPrice         string    `json:"executed_avg_price"`
-	ExecutedNotional         string    `json:"executed_notional"`
-	ExecutedQuantity         string    `json:"executed_quantity"`
-	Index                    int32     `json:"index"`
-	OrderId                  string    `json:"order_id"`
-	RejectionReason          *string   `json:"rejection_reason,omitempty"`
-	SlippageBpsFromReference string    `json:"slippage_bps_from_reference"`
-	Status                   LegStatus `json:"status"`
+	CompletedAt      string `json:"completed_at"`
+	ExecutedAvgPrice string `json:"executed_avg_price"`
+	ExecutedNotional string `json:"executed_notional"`
+	ExecutedQuantity string `json:"executed_quantity"`
+	Index            int32  `json:"index"`
+	OrderId          string `json:"order_id"`
+
+	// RejectionReason Reason a chain leg was rejected: * `execution_window_expired` - the leg was not executed within its execution window * `slippage_exceeded` - the execution price moved beyond the allowed slippage * `order_failed` - the leg's order failed * `internal` - any other cause (never raw text)
+	RejectionReason          *PaymentOrderChainLegRejectionReason `json:"rejection_reason,omitempty"`
+	SlippageBpsFromReference string                               `json:"slippage_bps_from_reference"`
+	Status                   LegStatus                            `json:"status"`
 }
+
+// PaymentOrderChainLegRejectionReason Reason a chain leg was rejected: * `execution_window_expired` - the leg was not executed within its execution window * `slippage_exceeded` - the execution price moved beyond the allowed slippage * `order_failed` - the leg's order failed * `internal` - any other cause (never raw text)
+type PaymentOrderChainLegRejectionReason string
 
 // PaymentOrderChainRequest Request to create a new payment order chain. Transfer is optional and can be used to transfer funds from the last order in the chain. The transfer request symbol and amount must match the last order in the chain.
 type PaymentOrderChainRequest struct {
@@ -446,6 +499,9 @@ type PaymentOrderChainRequest struct {
 	// Transfer Transfer funds locally between Xifer accounts or to an external account as a withdrawal.
 	Transfer *TransactionRequest `json:"transfer,omitempty"`
 }
+
+// PaymentOrderChainStatus Payment chain status: * `OPEN` - incomplete chain * `FILLED` - every leg done * `CANCELLED` - cancelled by the user * `FAILED` - stopped by the system; when a leg was rejected, see that leg's rejection_reason (a FAILED chain may have no rejected leg and no reason)
+type PaymentOrderChainStatus string
 
 // PriceHistoryItem Price history item
 type PriceHistoryItem struct {
@@ -563,6 +619,9 @@ type OrderPathParam = string
 // OrderStatusQueryParam Symbol Type: * `OPEN` - incomplete order * `PARTIAL` - partial order * `FILLED` - filled order * `CANCELLED` - cancelled order
 type OrderStatusQueryParam = OrderStatus
 
+// PaymentOrderChainStatusQueryParam Payment chain status: * `OPEN` - incomplete chain * `FILLED` - every leg done * `CANCELLED` - cancelled by the user * `FAILED` - stopped by the system; when a leg was rejected, see that leg's rejection_reason (a FAILED chain may have no rejected leg and no reason)
+type PaymentOrderChainStatusQueryParam = PaymentOrderChainStatus
+
 // PaymentPathParam defines model for PaymentPathParam.
 type PaymentPathParam = string
 
@@ -603,6 +662,7 @@ type DataOrderList struct {
 
 // DataPaymentOrderChain defines model for DataPaymentOrderChain.
 type DataPaymentOrderChain struct {
+	// Data Fee rules: trading fees are charged on the first trade (leg 1) only; later legs pay no trading fee. A chain that ends in a transfer also pays the 100 XIFR transfer fee. A taker buying XIFR pays no taker fee.
 	Data   *PaymentOrderChain `json:"data,omitempty"`
 	Errors *ResponseErrorList `json:"errors,omitempty"`
 }
@@ -669,7 +729,8 @@ type GetOrderListParams struct {
 
 // GetPaymentOrderChainsParams defines parameters for GetPaymentOrderChains.
 type GetPaymentOrderChainsParams struct {
-	Status *OrderStatusQueryParam `form:"status,omitempty" json:"status,omitempty"`
+	// Status Filters by chain status. FAILED returns only failed chains, CANCELLED only user-cancelled chains.
+	Status *PaymentOrderChainStatusQueryParam `form:"status,omitempty" json:"status,omitempty"`
 }
 
 // GetMarketHistoryParams defines parameters for GetMarketHistory.
