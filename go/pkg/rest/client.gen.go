@@ -349,6 +349,9 @@ type Account struct {
 	Config   AccountConfig `json:"config"`
 	Id       string        `json:"id"`
 	PublicId string        `json:"public_id"`
+
+	// Scopes Caller's effective scopes: token scopes plus stored staff grants
+	Scopes *[]string `json:"scopes,omitempty"`
 }
 
 // AccountConfig Account configuration
