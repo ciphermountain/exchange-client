@@ -457,6 +457,11 @@ components:
           $ref: '#/components/schemas/AccountConfig'
         balances:
           $ref: '#/components/schemas/BalanceList'
+        scopes:
+          type: array
+          description: 'Caller''s effective scopes: token scopes plus stored staff grants'
+          items:
+            type: string
     AddressItem:
       type: object
       required:
