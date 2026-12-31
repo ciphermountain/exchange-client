@@ -1,0 +1,36 @@
+paths:
+  /service-payments/{paymentID}/reports:
+    parameters:
+      - $ref: '../components/parameters/ServicePayments.yaml#/ServicePaymentPathParam'
+    post:
+      description: |
+        Reports a problem with one of the caller's service payments. Allowed while the payment is
+        requested, funded, claimed or paid; at most 5 reports per payment. text is never logged.
+
+        Refusals (errors[].detail): invalid_request (400), service_payment_not_found (404), report_not_allowed (409),
+        service_payment_changed (409, after one stale retry), report_limit (429).
+      operationId: ReportServicePayment
+      security:
+        - OAuth2: [write]
+      requestBody:
+        description: Problem report
+        required: true
+        content:
+          'application/json':
+            schema:
+              $ref: '../components/schemas/ServicePayments.yaml#/ProblemReport'
+      responses:
+        200:
+          $ref: '../components/responses/ServicePayments.yaml#/DataServicePayment'
+        400:
+          $ref: '../components/responses/ServicePayments.yaml#/ServicePaymentRefusal'
+        401:
+          $ref: '../components/responses/ServicePayments.yaml#/ServicePaymentRefusal'
+        404:
+          $ref: '../components/responses/ServicePayments.yaml#/ServicePaymentRefusal'
+        409:
+          $ref: '../components/responses/ServicePayments.yaml#/ServicePaymentRefusal'
+        429:
+          $ref: '../components/responses/ServicePayments.yaml#/ServicePaymentRefusal'
+        500:
+          $ref: '../components/responses/InternalServerError.yaml#/InternalServerError'

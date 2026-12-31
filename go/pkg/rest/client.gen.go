@@ -13,8 +13,10 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 // Defines values for ActionType.
@@ -194,6 +196,30 @@ func (e PaymentOrderChainStatus) Valid() bool {
 	}
 }
 
+// Defines values for ProblemReportReason.
+const (
+	NotPaid        ProblemReportReason = "not_paid"
+	Other          ProblemReportReason = "other"
+	WrongAmount    ProblemReportReason = "wrong_amount"
+	WrongReference ProblemReportReason = "wrong_reference"
+)
+
+// Valid indicates whether the value is a known member of the ProblemReportReason enum.
+func (e ProblemReportReason) Valid() bool {
+	switch e {
+	case NotPaid:
+		return true
+	case Other:
+		return true
+	case WrongAmount:
+		return true
+	case WrongReference:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RecipientType.
 const (
 	LOCAL  RecipientType = "LOCAL"
@@ -206,6 +232,39 @@ func (e RecipientType) Valid() bool {
 	case LOCAL:
 		return true
 	case REMOTE:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ServicePaymentStatus.
+const (
+	Claimed   ServicePaymentStatus = "claimed"
+	Failed    ServicePaymentStatus = "failed"
+	Funded    ServicePaymentStatus = "funded"
+	Paid      ServicePaymentStatus = "paid"
+	Refunded  ServicePaymentStatus = "refunded"
+	Requested ServicePaymentStatus = "requested"
+	Settled   ServicePaymentStatus = "settled"
+)
+
+// Valid indicates whether the value is a known member of the ServicePaymentStatus enum.
+func (e ServicePaymentStatus) Valid() bool {
+	switch e {
+	case Claimed:
+		return true
+	case Failed:
+		return true
+	case Funded:
+		return true
+	case Paid:
+		return true
+	case Refunded:
+		return true
+	case Requested:
+		return true
+	case Settled:
 		return true
 	default:
 		return false
@@ -400,6 +459,19 @@ type BookOrder struct {
 // CurrencyValue defines model for CurrencyValue.
 type CurrencyValue = string
 
+// FiatPayout The fiat payout chained to a payment, with the quoted terms it is checked against. Rebuilt from the stored payment and the quote token on every answer.
+type FiatPayout struct {
+	// Amount Fiat amount to pay out.
+	Amount     string     `json:"amount"`
+	Currency   string     `json:"currency"`
+	ExpiresAt  time.Time  `json:"expiresAt"`
+	Fee        ServiceFee `json:"fee"`
+	QuotedAt   time.Time  `json:"quotedAt"`
+	Rate       string     `json:"rate"`
+	RateId     string     `json:"rateId"`
+	UsdtAmount string     `json:"usdtAmount"`
+}
+
 // LegStatus defines model for LegStatus.
 type LegStatus string
 
@@ -529,6 +601,18 @@ type PriceHistoryItem struct {
 	Volume string `json:"volume"`
 }
 
+// ProblemReport A payer's report of a problem with a payment. text is required when reason is other.
+// text holds at most 500 characters and is never logged.
+type ProblemReport struct {
+	Reason ProblemReportReason `json:"reason"`
+
+	// Text Free text, at most 500 characters. Required when reason is other.
+	Text *string `json:"text,omitempty"`
+}
+
+// ProblemReportReason defines model for ProblemReport.Reason.
+type ProblemReportReason string
+
 // RecipientType Recipient Type: * `LOCAL` - recipient public id within Xifer system * `REMOTE` - recipient value is an address defined by the provided symbol
 type RecipientType string
 
@@ -539,6 +623,167 @@ type ResponseError struct {
 
 // ResponseErrorList defines model for ResponseErrorList.
 type ResponseErrorList = []ResponseError
+
+// Service A payable service in the catalogue. Only enabled services are listed by GET /services.
+type Service struct {
+	Category string `json:"category"`
+	Country  string `json:"country"`
+	Enabled  bool   `json:"enabled"`
+
+	// FiatCurrency Fiat currency code. Service payments are MXN only.
+	FiatCurrency string `json:"fiatCurrency"`
+
+	// Id Service identifier, used as serviceId in quote requests.
+	Id string `json:"id"`
+
+	// MaxFiat Largest fiat amount accepted, as a decimal string.
+	MaxFiat string `json:"maxFiat"`
+
+	// MinFiat Smallest fiat amount accepted, as a decimal string.
+	MinFiat string `json:"minFiat"`
+	Name    string `json:"name"`
+
+	// ReferenceFields Payer-supplied reference fields. Never null; at least one.
+	ReferenceFields []ServiceReferenceField `json:"referenceFields"`
+}
+
+// ServiceFee defines model for ServiceFee.
+type ServiceFee struct {
+	Quantity string `json:"quantity"`
+	Symbol   string `json:"symbol"`
+}
+
+// ServicePayment A service payment as the payer sees it. The same object is returned by create, list, view and report.
+// Compliance, arbiter, owner and account data, receipts and rate sources are never included.
+// The statuses are: requested, funded, claimed, paid, settled, refunded, failed.
+type ServicePayment struct {
+	CreatedAt    time.Time `json:"createdAt"`
+	FiatAmount   string    `json:"fiatAmount"`
+	FiatCurrency string    `json:"fiatCurrency"`
+
+	// History Events of the payment, oldest first. Never null.
+	History    []ServicePaymentHistoryEntry `json:"history"`
+	Id         string                       `json:"id"`
+	PaymentFee ServiceFee                   `json:"paymentFee"`
+	Rate       string                       `json:"rate"`
+
+	// Reference The reference the payer supplied.
+	Reference  string               `json:"reference"`
+	ServiceId  string               `json:"serviceId"`
+	Status     ServicePaymentStatus `json:"status"`
+	TradeFee   ServiceFee           `json:"tradeFee"`
+	UpdatedAt  time.Time            `json:"updatedAt"`
+	UsdtAmount string               `json:"usdtAmount"`
+}
+
+// ServicePaymentStatus defines model for ServicePayment.Status.
+type ServicePaymentStatus string
+
+// ServicePaymentCreateResult Answer to POST /service-payments. 201 on a new payment, 200 on a replay of the same quote.
+// A 200 is not success by itself: read payment.status (it can be failed).
+type ServicePaymentCreateResult struct {
+	// FiatPayout The fiat payout chained to a payment, with the quoted terms it is checked against. Rebuilt from the stored payment and the quote token on every answer.
+	FiatPayout FiatPayout `json:"fiatPayout"`
+
+	// Payment A service payment as the payer sees it. The same object is returned by create, list, view and report.
+	// Compliance, arbiter, owner and account data, receipts and rate sources are never included.
+	// The statuses are: requested, funded, claimed, paid, settled, refunded, failed.
+	Payment ServicePayment `json:"payment"`
+}
+
+// ServicePaymentHistoryEntry defines model for ServicePaymentHistoryEntry.
+type ServicePaymentHistoryEntry struct {
+	Action string    `json:"action"`
+	At     time.Time `json:"at"`
+	Status string    `json:"status"`
+}
+
+// ServicePaymentList The account's service payments, newest first.
+type ServicePaymentList struct {
+	// Payments Never null; an empty list is [].
+	Payments []ServicePayment `json:"payments"`
+
+	// Truncated true when more payments exist than the limit returned.
+	Truncated bool `json:"truncated"`
+}
+
+// ServicePaymentRequest Request to create a service payment from a quote. Service, amount, asset and rate come only from the quote token.
+type ServicePaymentRequest struct {
+	ClientLocale   string `json:"clientLocale"`
+	ClientTimezone string `json:"clientTimezone"`
+
+	// Quote The quote token from POST /service-payments/quote.
+	Quote string `json:"quote"`
+
+	// Reference Payer-supplied reference. Must match the reference that was quoted.
+	Reference map[string]string `json:"reference"`
+}
+
+// ServiceQuote A priced quote. quote is a signed token that create requires; it expires at expiresAt.
+// A quote with a non-empty shortfall still carries a token, but create refuses it with insufficient_funds.
+type ServiceQuote struct {
+	ExpiresAt    time.Time `json:"expiresAt"`
+	FiatAmount   string    `json:"fiatAmount"`
+	FiatCurrency string    `json:"fiatCurrency"`
+
+	// HoldAmount Amount of the paying asset held on the account until the payout is made.
+	HoldAmount string `json:"holdAmount"`
+
+	// PayingAmount Amount of the paying asset the payer sends.
+	PayingAmount string     `json:"payingAmount"`
+	PayingAsset  string     `json:"payingAsset"`
+	PaymentFee   ServiceFee `json:"paymentFee"`
+
+	// Quote Opaque signed token. Never logged.
+	Quote    string    `json:"quote"`
+	QuotedAt time.Time `json:"quotedAt"`
+
+	// Rate Fiat rate per USDT, six decimal places.
+	Rate      string `json:"rate"`
+	RateId    string `json:"rateId"`
+	ServiceId string `json:"serviceId"`
+
+	// Shortfall Balances that do not cover the payment, net of holds. Empty array when they cover it. Never null.
+	Shortfall []Shortfall `json:"shortfall"`
+	TradeFee  ServiceFee  `json:"tradeFee"`
+
+	// UsdtAmount USDT paid out, six decimal places.
+	UsdtAmount string `json:"usdtAmount"`
+}
+
+// ServiceQuoteRequest Request for a quote to pay a fiat service bill in a crypto asset.
+type ServiceQuoteRequest struct {
+	// ClientLocale BCP 47 locale of the payer, for example es-MX.
+	ClientLocale string `json:"clientLocale"`
+
+	// ClientTimezone IANA time zone of the payer, for example America/Mexico_City.
+	ClientTimezone string `json:"clientTimezone"`
+
+	// FiatAmount Amount in fiat as a decimal string, for example "900.00".
+	FiatAmount string `json:"fiatAmount"`
+
+	// PayingAsset Asset the payer pays with. BTC is refused with unsupported_asset.
+	PayingAsset string `json:"payingAsset"`
+
+	// Reference Payer-supplied reference, keyed by the service's reference field labels.
+	Reference map[string]string `json:"reference"`
+	ServiceId string            `json:"serviceId"`
+}
+
+// ServiceReferenceField One payer-supplied reference field of a service.
+type ServiceReferenceField struct {
+	Label string `json:"label"`
+
+	// Pattern Regular expression the reference value must match.
+	Pattern string `json:"pattern"`
+}
+
+// Shortfall A balance that does not cover what the payment needs. available is the balance net of holds.
+type Shortfall struct {
+	Available string `json:"available"`
+	Required  string `json:"required"`
+	Symbol    string `json:"symbol"`
+}
 
 // SigVerification defines model for SigVerification.
 type SigVerification struct {
@@ -628,6 +873,12 @@ type PaymentOrderChainStatusQueryParam = PaymentOrderChainStatus
 // PaymentPathParam defines model for PaymentPathParam.
 type PaymentPathParam = string
 
+// ServicePaymentLimitQueryParam defines model for ServicePaymentLimitQueryParam.
+type ServicePaymentLimitQueryParam = int
+
+// ServicePaymentPathParam defines model for ServicePaymentPathParam.
+type ServicePaymentPathParam = openapi_types.UUID
+
 // SymbolPathParam Symbol Type: * `BTC` - bitcoin currency identifier * `ETH` - ethereum currency identifier * `USDT` - U.S. Dollar stable coin (Tether) * `XIFR` - cipher mountain currency identifier
 type SymbolPathParam = SymbolType
 
@@ -680,6 +931,40 @@ type DataPriceHistoryList struct {
 	Data *[]PriceHistoryItem `json:"data,omitempty"`
 }
 
+// DataServiceList defines model for DataServiceList.
+type DataServiceList struct {
+	// Data Enabled services. Never null.
+	Data *[]Service `json:"data,omitempty"`
+}
+
+// DataServicePayment defines model for DataServicePayment.
+type DataServicePayment struct {
+	// Data A service payment as the payer sees it. The same object is returned by create, list, view and report.
+	// Compliance, arbiter, owner and account data, receipts and rate sources are never included.
+	// The statuses are: requested, funded, claimed, paid, settled, refunded, failed.
+	Data *ServicePayment `json:"data,omitempty"`
+}
+
+// DataServicePaymentCreateResult defines model for DataServicePaymentCreateResult.
+type DataServicePaymentCreateResult struct {
+	// Data Answer to POST /service-payments. 201 on a new payment, 200 on a replay of the same quote.
+	// A 200 is not success by itself: read payment.status (it can be failed).
+	Data *ServicePaymentCreateResult `json:"data,omitempty"`
+}
+
+// DataServicePaymentList defines model for DataServicePaymentList.
+type DataServicePaymentList struct {
+	// Data The account's service payments, newest first.
+	Data *ServicePaymentList `json:"data,omitempty"`
+}
+
+// DataServiceQuote defines model for DataServiceQuote.
+type DataServiceQuote struct {
+	// Data A priced quote. quote is a signed token that create requires; it expires at expiresAt.
+	// A quote with a non-empty shortfall still carries a token, but create refuses it with insufficient_funds.
+	Data *ServiceQuote `json:"data,omitempty"`
+}
+
 // DataSnapshotItemList defines model for DataSnapshotItemList.
 type DataSnapshotItemList struct {
 	Data *[]SnapshotItem `json:"data,omitempty"`
@@ -713,6 +998,20 @@ type InvalidRequest struct {
 
 // NotFoundError defines model for NotFoundError.
 type NotFoundError struct {
+	Errors *ResponseErrorList `json:"errors,omitempty"`
+}
+
+// ServicePaymentInsufficientFunds defines model for ServicePaymentInsufficientFunds.
+type ServicePaymentInsufficientFunds struct {
+	Data *struct {
+		// Shortfall Never null.
+		Shortfall []Shortfall `json:"shortfall"`
+	} `json:"data,omitempty"`
+	Errors *ResponseErrorList `json:"errors,omitempty"`
+}
+
+// ServicePaymentRefusal defines model for ServicePaymentRefusal.
+type ServicePaymentRefusal struct {
 	Errors *ResponseErrorList `json:"errors,omitempty"`
 }
 
@@ -765,6 +1064,12 @@ type PostSignatureParams struct {
 	Signature *string `form:"signature,omitempty" json:"signature,omitempty"`
 }
 
+// ListServicePaymentsParams defines parameters for ListServicePayments.
+type ListServicePaymentsParams struct {
+	// Limit Maximum number of payments to return. Values outside 1..100 answer 400 invalid_limit.
+	Limit *ServicePaymentLimitQueryParam `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // CreateOrderJSONRequestBody defines body for CreateOrder for application/json ContentType.
 type CreateOrderJSONRequestBody = OrderRequest
 
@@ -779,6 +1084,15 @@ type UpdatePaymentOrderChainJSONRequestBody = PatchCommandList
 
 // CreateTransactionJSONRequestBody defines body for CreateTransaction for application/json ContentType.
 type CreateTransactionJSONRequestBody = TransactionRequest
+
+// CreateServicePaymentJSONRequestBody defines body for CreateServicePayment for application/json ContentType.
+type CreateServicePaymentJSONRequestBody = ServicePaymentRequest
+
+// QuoteServicePaymentJSONRequestBody defines body for QuoteServicePayment for application/json ContentType.
+type QuoteServicePaymentJSONRequestBody = ServiceQuoteRequest
+
+// ReportServicePaymentJSONRequestBody defines body for ReportServicePayment for application/json ContentType.
+type ReportServicePaymentJSONRequestBody = ProblemReport
 
 // AsMarketOrderRequest returns the union data inside the OrderRequestType as a MarketOrderRequest
 func (t OrderRequestType) AsMarketOrderRequest() (MarketOrderRequest, error) {
@@ -1084,6 +1398,111 @@ type ClientInterface interface {
 	//
 	// Verify QR code signature. This endpoint is a convenience method. The public key is also available for offline hash verification.
 	PostSignature(ctx context.Context, params *PostSignatureParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListServicePayments performs a GET /service-payments (the `ListServicePayments` operationId) request.
+	//
+	// Lists the caller's service payments, newest first. limit is 1..100 (default 20).
+	// payments is [] when there are none; truncated is true when more exist.
+	// Refusal: invalid_limit (400).
+	ListServicePayments(ctx context.Context, params *ListServicePaymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateServicePaymentWithBody performs a POST /service-payments (the `CreateServicePayment` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Creates a service payment from a quote token and publishes its payout chain.
+	// 201 on a new payment; 200 on a replay of the same quote. A 200 is not success by itself:
+	// read data.payment.status (it can be failed after a submit that did not publish).
+	//
+	// Refusals (errors[].detail): service_payments_blocked (403), verified_email_required (403),
+	// payer_data_unavailable (400), invalid_request (400), invalid_quote (400), quote_expired (409),
+	// invalid_reference (400), invalid_amount (400), amount_out_of_range (400), unsupported_asset (400),
+	// service not found (404), service_unavailable (409), payout_limit_exceeded (400),
+	// payout_daily_limit (429), quoting_paused (409), rate_unavailable (409),
+	// price_unavailable (409), insufficient_funds (409, with data.shortfall),
+	// submission_failed (500), restrictions_unavailable (503).
+	// Expected states are 4xx; a store or lookup error is 500.
+	CreateServicePaymentWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateServicePayment performs a POST /service-payments (the `CreateServicePayment` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Creates a service payment from a quote token and publishes its payout chain.
+	// 201 on a new payment; 200 on a replay of the same quote. A 200 is not success by itself:
+	// read data.payment.status (it can be failed after a submit that did not publish).
+	//
+	// Refusals (errors[].detail): service_payments_blocked (403), verified_email_required (403),
+	// payer_data_unavailable (400), invalid_request (400), invalid_quote (400), quote_expired (409),
+	// invalid_reference (400), invalid_amount (400), amount_out_of_range (400), unsupported_asset (400),
+	// service not found (404), service_unavailable (409), payout_limit_exceeded (400),
+	// payout_daily_limit (429), quoting_paused (409), rate_unavailable (409),
+	// price_unavailable (409), insufficient_funds (409, with data.shortfall),
+	// submission_failed (500), restrictions_unavailable (503).
+	// Expected states are 4xx; a store or lookup error is 500.
+	CreateServicePayment(ctx context.Context, body CreateServicePaymentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// QuoteServicePaymentWithBody performs a POST /service-payments/quote (the `QuoteServicePayment` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Prices a service payment: fiat amount, rate, USDT payout, paying amount, hold and fees, and the
+	// balances that are short (shortfall). A quote with a shortfall is still 200 and carries a token;
+	// create refuses it.
+	//
+	// Refusals (errors[].detail): service_payments_blocked (403), verified_email_required (403),
+	// payer_data_unavailable (400), invalid_request (400), service not found (404),
+	// service_unavailable (409), invalid_reference (400), invalid_amount (400),
+	// amount_out_of_range (400), unsupported_asset (400), quoting_paused (409),
+	// rate_unavailable (409), price_unavailable (409), payout_limit_exceeded (400),
+	// payout_daily_limit (429), restrictions_unavailable (503).
+	// Expected states are 4xx; a store or lookup error is 500.
+	QuoteServicePaymentWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// QuoteServicePayment performs a POST /service-payments/quote (the `QuoteServicePayment` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Prices a service payment: fiat amount, rate, USDT payout, paying amount, hold and fees, and the
+	// balances that are short (shortfall). A quote with a shortfall is still 200 and carries a token;
+	// create refuses it.
+	//
+	// Refusals (errors[].detail): service_payments_blocked (403), verified_email_required (403),
+	// payer_data_unavailable (400), invalid_request (400), service not found (404),
+	// service_unavailable (409), invalid_reference (400), invalid_amount (400),
+	// amount_out_of_range (400), unsupported_asset (400), quoting_paused (409),
+	// rate_unavailable (409), price_unavailable (409), payout_limit_exceeded (400),
+	// payout_daily_limit (429), restrictions_unavailable (503).
+	// Expected states are 4xx; a store or lookup error is 500.
+	QuoteServicePayment(ctx context.Context, body QuoteServicePaymentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetServicePayment performs a GET /service-payments/{paymentID} (the `GetServicePayment` operationId) request.
+	//
+	// Returns one of the caller's service payments. An unknown ID, a malformed ID and another user's
+	// payment all answer 404 service_payment_not_found.
+	GetServicePayment(ctx context.Context, paymentID ServicePaymentPathParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReportServicePaymentWithBody performs a POST /service-payments/{paymentID}/reports (the `ReportServicePayment` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Reports a problem with one of the caller's service payments. Allowed while the payment is
+	// requested, funded, claimed or paid; at most 5 reports per payment. text is never logged.
+	//
+	// Refusals (errors[].detail): invalid_request (400), service_payment_not_found (404), report_not_allowed (409),
+	// service_payment_changed (409, after one stale retry), report_limit (429).
+	ReportServicePaymentWithBody(ctx context.Context, paymentID ServicePaymentPathParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReportServicePayment performs a POST /service-payments/{paymentID}/reports (the `ReportServicePayment` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Reports a problem with one of the caller's service payments. Allowed while the payment is
+	// requested, funded, claimed or paid; at most 5 reports per payment. text is never logged.
+	//
+	// Refusals (errors[].detail): invalid_request (400), service_payment_not_found (404), report_not_allowed (409),
+	// service_payment_changed (409, after one stale retry), report_limit (429).
+	ReportServicePayment(ctx context.Context, paymentID ServicePaymentPathParam, body ReportServicePaymentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListServices performs a GET /services (the `ListServices` operationId) request.
+	//
+	// Lists the enabled services a payer can pay. Requires an authenticated user.
+	// Answers {"data":[Service...]}; data is [] when no service is enabled.
+	ListServices(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 // GetAccounts performs a GET /accounts (the `GetAccounts` operationId) request.
@@ -1446,6 +1865,201 @@ func (c *Client) GetPublicKey(ctx context.Context, reqEditors ...RequestEditorFn
 // Verify QR code signature. This endpoint is a convenience method. The public key is also available for offline hash verification.
 func (c *Client) PostSignature(ctx context.Context, params *PostSignatureParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPostSignatureRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListServicePayments performs a GET /service-payments (the `ListServicePayments` operationId) request.
+//
+// Lists the caller's service payments, newest first. limit is 1..100 (default 20).
+// payments is [] when there are none; truncated is true when more exist.
+// Refusal: invalid_limit (400).
+func (c *Client) ListServicePayments(ctx context.Context, params *ListServicePaymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListServicePaymentsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateServicePaymentWithBody performs a POST /service-payments (the `CreateServicePayment` operationId) request,
+// with any type of body and a specified content type.
+//
+// Creates a service payment from a quote token and publishes its payout chain.
+// 201 on a new payment; 200 on a replay of the same quote. A 200 is not success by itself:
+// read data.payment.status (it can be failed after a submit that did not publish).
+//
+// Refusals (errors[].detail): service_payments_blocked (403), verified_email_required (403),
+// payer_data_unavailable (400), invalid_request (400), invalid_quote (400), quote_expired (409),
+// invalid_reference (400), invalid_amount (400), amount_out_of_range (400), unsupported_asset (400),
+// service not found (404), service_unavailable (409), payout_limit_exceeded (400),
+// payout_daily_limit (429), quoting_paused (409), rate_unavailable (409),
+// price_unavailable (409), insufficient_funds (409, with data.shortfall),
+// submission_failed (500), restrictions_unavailable (503).
+// Expected states are 4xx; a store or lookup error is 500.
+func (c *Client) CreateServicePaymentWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateServicePaymentRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateServicePayment performs a POST /service-payments (the `CreateServicePayment` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Creates a service payment from a quote token and publishes its payout chain.
+// 201 on a new payment; 200 on a replay of the same quote. A 200 is not success by itself:
+// read data.payment.status (it can be failed after a submit that did not publish).
+//
+// Refusals (errors[].detail): service_payments_blocked (403), verified_email_required (403),
+// payer_data_unavailable (400), invalid_request (400), invalid_quote (400), quote_expired (409),
+// invalid_reference (400), invalid_amount (400), amount_out_of_range (400), unsupported_asset (400),
+// service not found (404), service_unavailable (409), payout_limit_exceeded (400),
+// payout_daily_limit (429), quoting_paused (409), rate_unavailable (409),
+// price_unavailable (409), insufficient_funds (409, with data.shortfall),
+// submission_failed (500), restrictions_unavailable (503).
+// Expected states are 4xx; a store or lookup error is 500.
+func (c *Client) CreateServicePayment(ctx context.Context, body CreateServicePaymentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateServicePaymentRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// QuoteServicePaymentWithBody performs a POST /service-payments/quote (the `QuoteServicePayment` operationId) request,
+// with any type of body and a specified content type.
+//
+// Prices a service payment: fiat amount, rate, USDT payout, paying amount, hold and fees, and the
+// balances that are short (shortfall). A quote with a shortfall is still 200 and carries a token;
+// create refuses it.
+//
+// Refusals (errors[].detail): service_payments_blocked (403), verified_email_required (403),
+// payer_data_unavailable (400), invalid_request (400), service not found (404),
+// service_unavailable (409), invalid_reference (400), invalid_amount (400),
+// amount_out_of_range (400), unsupported_asset (400), quoting_paused (409),
+// rate_unavailable (409), price_unavailable (409), payout_limit_exceeded (400),
+// payout_daily_limit (429), restrictions_unavailable (503).
+// Expected states are 4xx; a store or lookup error is 500.
+func (c *Client) QuoteServicePaymentWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewQuoteServicePaymentRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// QuoteServicePayment performs a POST /service-payments/quote (the `QuoteServicePayment` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Prices a service payment: fiat amount, rate, USDT payout, paying amount, hold and fees, and the
+// balances that are short (shortfall). A quote with a shortfall is still 200 and carries a token;
+// create refuses it.
+//
+// Refusals (errors[].detail): service_payments_blocked (403), verified_email_required (403),
+// payer_data_unavailable (400), invalid_request (400), service not found (404),
+// service_unavailable (409), invalid_reference (400), invalid_amount (400),
+// amount_out_of_range (400), unsupported_asset (400), quoting_paused (409),
+// rate_unavailable (409), price_unavailable (409), payout_limit_exceeded (400),
+// payout_daily_limit (429), restrictions_unavailable (503).
+// Expected states are 4xx; a store or lookup error is 500.
+func (c *Client) QuoteServicePayment(ctx context.Context, body QuoteServicePaymentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewQuoteServicePaymentRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetServicePayment performs a GET /service-payments/{paymentID} (the `GetServicePayment` operationId) request.
+//
+// Returns one of the caller's service payments. An unknown ID, a malformed ID and another user's
+// payment all answer 404 service_payment_not_found.
+func (c *Client) GetServicePayment(ctx context.Context, paymentID ServicePaymentPathParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetServicePaymentRequest(c.Server, paymentID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReportServicePaymentWithBody performs a POST /service-payments/{paymentID}/reports (the `ReportServicePayment` operationId) request,
+// with any type of body and a specified content type.
+//
+// Reports a problem with one of the caller's service payments. Allowed while the payment is
+// requested, funded, claimed or paid; at most 5 reports per payment. text is never logged.
+//
+// Refusals (errors[].detail): invalid_request (400), service_payment_not_found (404), report_not_allowed (409),
+// service_payment_changed (409, after one stale retry), report_limit (429).
+func (c *Client) ReportServicePaymentWithBody(ctx context.Context, paymentID ServicePaymentPathParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReportServicePaymentRequestWithBody(c.Server, paymentID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReportServicePayment performs a POST /service-payments/{paymentID}/reports (the `ReportServicePayment` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Reports a problem with one of the caller's service payments. Allowed while the payment is
+// requested, funded, claimed or paid; at most 5 reports per payment. text is never logged.
+//
+// Refusals (errors[].detail): invalid_request (400), service_payment_not_found (404), report_not_allowed (409),
+// service_payment_changed (409, after one stale retry), report_limit (429).
+func (c *Client) ReportServicePayment(ctx context.Context, paymentID ServicePaymentPathParam, body ReportServicePaymentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReportServicePaymentRequest(c.Server, paymentID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListServices performs a GET /services (the `ListServices` operationId) request.
+//
+// Lists the enabled services a payer can pay. Requires an authenticated user.
+// Answers {"data":[Service...]}; data is [] when no service is enabled.
+func (c *Client) ListServices(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListServicesRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -2410,6 +3024,248 @@ func NewPostSignatureRequest(server string, params *PostSignatureParams) (*http.
 	return req, nil
 }
 
+// NewListServicePaymentsRequest constructs an http.Request for the ListServicePayments method
+func NewListServicePaymentsRequest(server string, params *ListServicePaymentsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/service-payments")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateServicePaymentRequest calls the generic CreateServicePayment builder with application/json body
+func NewCreateServicePaymentRequest(server string, body CreateServicePaymentJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateServicePaymentRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateServicePaymentRequestWithBody constructs an http.Request for the CreateServicePayment method, with any body, and a specified content type
+func NewCreateServicePaymentRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/service-payments")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewQuoteServicePaymentRequest calls the generic QuoteServicePayment builder with application/json body
+func NewQuoteServicePaymentRequest(server string, body QuoteServicePaymentJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewQuoteServicePaymentRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewQuoteServicePaymentRequestWithBody constructs an http.Request for the QuoteServicePayment method, with any body, and a specified content type
+func NewQuoteServicePaymentRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/service-payments/quote")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetServicePaymentRequest constructs an http.Request for the GetServicePayment method
+func NewGetServicePaymentRequest(server string, paymentID ServicePaymentPathParam) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "paymentID", paymentID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/service-payments/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewReportServicePaymentRequest calls the generic ReportServicePayment builder with application/json body
+func NewReportServicePaymentRequest(server string, paymentID ServicePaymentPathParam, body ReportServicePaymentJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewReportServicePaymentRequestWithBody(server, paymentID, "application/json", bodyReader)
+}
+
+// NewReportServicePaymentRequestWithBody constructs an http.Request for the ReportServicePayment method, with any body, and a specified content type
+func NewReportServicePaymentRequestWithBody(server string, paymentID ServicePaymentPathParam, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "paymentID", paymentID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/service-payments/%s/reports", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListServicesRequest constructs an http.Request for the ListServices method
+func NewListServicesRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/services")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 func (c *Client) applyEditors(ctx context.Context, req *http.Request, additionalEditors []RequestEditorFn) error {
 	for _, r := range c.RequestEditors {
 		if err := r(ctx, req); err != nil {
@@ -2621,6 +3477,123 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	PostSignatureWithResponse(ctx context.Context, params *PostSignatureParams, reqEditors ...RequestEditorFn) (*PostSignatureResponse, error)
+
+	// ListServicePaymentsWithResponse performs a GET /service-payments (the `ListServicePayments` operationId) request.
+	//
+	// Lists the caller's service payments, newest first. limit is 1..100 (default 20).
+	// payments is [] when there are none; truncated is true when more exist.
+	// Refusal: invalid_limit (400).
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListServicePaymentsWithResponse(ctx context.Context, params *ListServicePaymentsParams, reqEditors ...RequestEditorFn) (*ListServicePaymentsResponse, error)
+
+	// CreateServicePaymentWithBodyWithResponse performs a POST /service-payments (the `CreateServicePayment` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Creates a service payment from a quote token and publishes its payout chain.
+	// 201 on a new payment; 200 on a replay of the same quote. A 200 is not success by itself:
+	// read data.payment.status (it can be failed after a submit that did not publish).
+	//
+	// Refusals (errors[].detail): service_payments_blocked (403), verified_email_required (403),
+	// payer_data_unavailable (400), invalid_request (400), invalid_quote (400), quote_expired (409),
+	// invalid_reference (400), invalid_amount (400), amount_out_of_range (400), unsupported_asset (400),
+	// service not found (404), service_unavailable (409), payout_limit_exceeded (400),
+	// payout_daily_limit (429), quoting_paused (409), rate_unavailable (409),
+	// price_unavailable (409), insufficient_funds (409, with data.shortfall),
+	// submission_failed (500), restrictions_unavailable (503).
+	// Expected states are 4xx; a store or lookup error is 500.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CreateServicePaymentWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateServicePaymentResponse, error)
+
+	// CreateServicePaymentWithResponse performs a POST /service-payments (the `CreateServicePayment` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Creates a service payment from a quote token and publishes its payout chain.
+	// 201 on a new payment; 200 on a replay of the same quote. A 200 is not success by itself:
+	// read data.payment.status (it can be failed after a submit that did not publish).
+	//
+	// Refusals (errors[].detail): service_payments_blocked (403), verified_email_required (403),
+	// payer_data_unavailable (400), invalid_request (400), invalid_quote (400), quote_expired (409),
+	// invalid_reference (400), invalid_amount (400), amount_out_of_range (400), unsupported_asset (400),
+	// service not found (404), service_unavailable (409), payout_limit_exceeded (400),
+	// payout_daily_limit (429), quoting_paused (409), rate_unavailable (409),
+	// price_unavailable (409), insufficient_funds (409, with data.shortfall),
+	// submission_failed (500), restrictions_unavailable (503).
+	// Expected states are 4xx; a store or lookup error is 500.
+	CreateServicePaymentWithResponse(ctx context.Context, body CreateServicePaymentJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateServicePaymentResponse, error)
+
+	// QuoteServicePaymentWithBodyWithResponse performs a POST /service-payments/quote (the `QuoteServicePayment` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Prices a service payment: fiat amount, rate, USDT payout, paying amount, hold and fees, and the
+	// balances that are short (shortfall). A quote with a shortfall is still 200 and carries a token;
+	// create refuses it.
+	//
+	// Refusals (errors[].detail): service_payments_blocked (403), verified_email_required (403),
+	// payer_data_unavailable (400), invalid_request (400), service not found (404),
+	// service_unavailable (409), invalid_reference (400), invalid_amount (400),
+	// amount_out_of_range (400), unsupported_asset (400), quoting_paused (409),
+	// rate_unavailable (409), price_unavailable (409), payout_limit_exceeded (400),
+	// payout_daily_limit (429), restrictions_unavailable (503).
+	// Expected states are 4xx; a store or lookup error is 500.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	QuoteServicePaymentWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*QuoteServicePaymentResponse, error)
+
+	// QuoteServicePaymentWithResponse performs a POST /service-payments/quote (the `QuoteServicePayment` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Prices a service payment: fiat amount, rate, USDT payout, paying amount, hold and fees, and the
+	// balances that are short (shortfall). A quote with a shortfall is still 200 and carries a token;
+	// create refuses it.
+	//
+	// Refusals (errors[].detail): service_payments_blocked (403), verified_email_required (403),
+	// payer_data_unavailable (400), invalid_request (400), service not found (404),
+	// service_unavailable (409), invalid_reference (400), invalid_amount (400),
+	// amount_out_of_range (400), unsupported_asset (400), quoting_paused (409),
+	// rate_unavailable (409), price_unavailable (409), payout_limit_exceeded (400),
+	// payout_daily_limit (429), restrictions_unavailable (503).
+	// Expected states are 4xx; a store or lookup error is 500.
+	QuoteServicePaymentWithResponse(ctx context.Context, body QuoteServicePaymentJSONRequestBody, reqEditors ...RequestEditorFn) (*QuoteServicePaymentResponse, error)
+
+	// GetServicePaymentWithResponse performs a GET /service-payments/{paymentID} (the `GetServicePayment` operationId) request.
+	//
+	// Returns one of the caller's service payments. An unknown ID, a malformed ID and another user's
+	// payment all answer 404 service_payment_not_found.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetServicePaymentWithResponse(ctx context.Context, paymentID ServicePaymentPathParam, reqEditors ...RequestEditorFn) (*GetServicePaymentResponse, error)
+
+	// ReportServicePaymentWithBodyWithResponse performs a POST /service-payments/{paymentID}/reports (the `ReportServicePayment` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Reports a problem with one of the caller's service payments. Allowed while the payment is
+	// requested, funded, claimed or paid; at most 5 reports per payment. text is never logged.
+	//
+	// Refusals (errors[].detail): invalid_request (400), service_payment_not_found (404), report_not_allowed (409),
+	// service_payment_changed (409, after one stale retry), report_limit (429).
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ReportServicePaymentWithBodyWithResponse(ctx context.Context, paymentID ServicePaymentPathParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReportServicePaymentResponse, error)
+
+	// ReportServicePaymentWithResponse performs a POST /service-payments/{paymentID}/reports (the `ReportServicePayment` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Reports a problem with one of the caller's service payments. Allowed while the payment is
+	// requested, funded, claimed or paid; at most 5 reports per payment. text is never logged.
+	//
+	// Refusals (errors[].detail): invalid_request (400), service_payment_not_found (404), report_not_allowed (409),
+	// service_payment_changed (409, after one stale retry), report_limit (429).
+	ReportServicePaymentWithResponse(ctx context.Context, paymentID ServicePaymentPathParam, body ReportServicePaymentJSONRequestBody, reqEditors ...RequestEditorFn) (*ReportServicePaymentResponse, error)
+
+	// ListServicesWithResponse performs a GET /services (the `ListServices` operationId) request.
+	//
+	// Lists the enabled services a payer can pay. Requires an authenticated user.
+	// Answers {"data":[Service...]}; data is [] when no service is enabled.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListServicesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListServicesResponse, error)
 }
 
 type GetAccountsResponse struct {
@@ -3645,6 +4618,469 @@ func (r PostSignatureResponse) ContentType() string {
 	return ""
 }
 
+type ListServicePaymentsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DataServicePaymentList
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ServicePaymentRefusal
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ServicePaymentRefusal
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *InternalServerError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListServicePaymentsResponse) GetJSON200() *DataServicePaymentList {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListServicePaymentsResponse) GetJSON400() *ServicePaymentRefusal {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListServicePaymentsResponse) GetJSON401() *ServicePaymentRefusal {
+	return r.JSON401
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ListServicePaymentsResponse) GetJSON500() *InternalServerError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r ListServicePaymentsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListServicePaymentsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListServicePaymentsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListServicePaymentsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateServicePaymentResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DataServicePaymentCreateResult
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *DataServicePaymentCreateResult
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ServicePaymentRefusal
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ServicePaymentRefusal
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ServicePaymentRefusal
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ServicePaymentRefusal
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ServicePaymentInsufficientFunds
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *ServicePaymentRefusal
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *InternalServerError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServicePaymentRefusal
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CreateServicePaymentResponse) GetJSON200() *DataServicePaymentCreateResult {
+	return r.JSON200
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateServicePaymentResponse) GetJSON201() *DataServicePaymentCreateResult {
+	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateServicePaymentResponse) GetJSON400() *ServicePaymentRefusal {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r CreateServicePaymentResponse) GetJSON401() *ServicePaymentRefusal {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CreateServicePaymentResponse) GetJSON403() *ServicePaymentRefusal {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r CreateServicePaymentResponse) GetJSON404() *ServicePaymentRefusal {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CreateServicePaymentResponse) GetJSON409() *ServicePaymentInsufficientFunds {
+	return r.JSON409
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r CreateServicePaymentResponse) GetJSON429() *ServicePaymentRefusal {
+	return r.JSON429
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r CreateServicePaymentResponse) GetJSON500() *InternalServerError {
+	return r.JSON500
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r CreateServicePaymentResponse) GetJSON503() *ServicePaymentRefusal {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateServicePaymentResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateServicePaymentResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateServicePaymentResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateServicePaymentResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type QuoteServicePaymentResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DataServiceQuote
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ServicePaymentRefusal
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ServicePaymentRefusal
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ServicePaymentRefusal
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ServicePaymentRefusal
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ServicePaymentRefusal
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *ServicePaymentRefusal
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *InternalServerError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServicePaymentRefusal
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r QuoteServicePaymentResponse) GetJSON200() *DataServiceQuote {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r QuoteServicePaymentResponse) GetJSON400() *ServicePaymentRefusal {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r QuoteServicePaymentResponse) GetJSON401() *ServicePaymentRefusal {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r QuoteServicePaymentResponse) GetJSON403() *ServicePaymentRefusal {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r QuoteServicePaymentResponse) GetJSON404() *ServicePaymentRefusal {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r QuoteServicePaymentResponse) GetJSON409() *ServicePaymentRefusal {
+	return r.JSON409
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r QuoteServicePaymentResponse) GetJSON429() *ServicePaymentRefusal {
+	return r.JSON429
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r QuoteServicePaymentResponse) GetJSON500() *InternalServerError {
+	return r.JSON500
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r QuoteServicePaymentResponse) GetJSON503() *ServicePaymentRefusal {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r QuoteServicePaymentResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r QuoteServicePaymentResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r QuoteServicePaymentResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r QuoteServicePaymentResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetServicePaymentResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DataServicePayment
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ServicePaymentRefusal
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ServicePaymentRefusal
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *InternalServerError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetServicePaymentResponse) GetJSON200() *DataServicePayment {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetServicePaymentResponse) GetJSON401() *ServicePaymentRefusal {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetServicePaymentResponse) GetJSON404() *ServicePaymentRefusal {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetServicePaymentResponse) GetJSON500() *InternalServerError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetServicePaymentResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetServicePaymentResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetServicePaymentResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetServicePaymentResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ReportServicePaymentResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DataServicePayment
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ServicePaymentRefusal
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ServicePaymentRefusal
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ServicePaymentRefusal
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ServicePaymentRefusal
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *ServicePaymentRefusal
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *InternalServerError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ReportServicePaymentResponse) GetJSON200() *DataServicePayment {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ReportServicePaymentResponse) GetJSON400() *ServicePaymentRefusal {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ReportServicePaymentResponse) GetJSON401() *ServicePaymentRefusal {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ReportServicePaymentResponse) GetJSON404() *ServicePaymentRefusal {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ReportServicePaymentResponse) GetJSON409() *ServicePaymentRefusal {
+	return r.JSON409
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r ReportServicePaymentResponse) GetJSON429() *ServicePaymentRefusal {
+	return r.JSON429
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ReportServicePaymentResponse) GetJSON500() *InternalServerError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r ReportServicePaymentResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ReportServicePaymentResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReportServicePaymentResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReportServicePaymentResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListServicesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DataServiceList
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ServicePaymentRefusal
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *InternalServerError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListServicesResponse) GetJSON200() *DataServiceList {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListServicesResponse) GetJSON401() *ServicePaymentRefusal {
+	return r.JSON401
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ListServicesResponse) GetJSON500() *InternalServerError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r ListServicesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListServicesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListServicesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListServicesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // GetAccountsWithResponse performs a GET /accounts (the `GetAccounts` operationId) request.
 //
 // Retrieve all account information.
@@ -3955,6 +5391,177 @@ func (c *ClientWithResponses) PostSignatureWithResponse(ctx context.Context, par
 		return nil, err
 	}
 	return ParsePostSignatureResponse(rsp)
+}
+
+// ListServicePaymentsWithResponse performs a GET /service-payments (the `ListServicePayments` operationId) request.
+//
+// Lists the caller's service payments, newest first. limit is 1..100 (default 20).
+// payments is [] when there are none; truncated is true when more exist.
+// Refusal: invalid_limit (400).
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListServicePaymentsWithResponse(ctx context.Context, params *ListServicePaymentsParams, reqEditors ...RequestEditorFn) (*ListServicePaymentsResponse, error) {
+	rsp, err := c.ListServicePayments(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListServicePaymentsResponse(rsp)
+}
+
+// CreateServicePaymentWithBodyWithResponse performs a POST /service-payments (the `CreateServicePayment` operationId) request,
+// with any type of body and a specified content type.
+//
+// Creates a service payment from a quote token and publishes its payout chain.
+// 201 on a new payment; 200 on a replay of the same quote. A 200 is not success by itself:
+// read data.payment.status (it can be failed after a submit that did not publish).
+//
+// Refusals (errors[].detail): service_payments_blocked (403), verified_email_required (403),
+// payer_data_unavailable (400), invalid_request (400), invalid_quote (400), quote_expired (409),
+// invalid_reference (400), invalid_amount (400), amount_out_of_range (400), unsupported_asset (400),
+// service not found (404), service_unavailable (409), payout_limit_exceeded (400),
+// payout_daily_limit (429), quoting_paused (409), rate_unavailable (409),
+// price_unavailable (409), insufficient_funds (409, with data.shortfall),
+// submission_failed (500), restrictions_unavailable (503).
+// Expected states are 4xx; a store or lookup error is 500.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateServicePaymentWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateServicePaymentResponse, error) {
+	rsp, err := c.CreateServicePaymentWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateServicePaymentResponse(rsp)
+}
+
+// CreateServicePaymentWithResponse performs a POST /service-payments (the `CreateServicePayment` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Creates a service payment from a quote token and publishes its payout chain.
+// 201 on a new payment; 200 on a replay of the same quote. A 200 is not success by itself:
+// read data.payment.status (it can be failed after a submit that did not publish).
+//
+// Refusals (errors[].detail): service_payments_blocked (403), verified_email_required (403),
+// payer_data_unavailable (400), invalid_request (400), invalid_quote (400), quote_expired (409),
+// invalid_reference (400), invalid_amount (400), amount_out_of_range (400), unsupported_asset (400),
+// service not found (404), service_unavailable (409), payout_limit_exceeded (400),
+// payout_daily_limit (429), quoting_paused (409), rate_unavailable (409),
+// price_unavailable (409), insufficient_funds (409, with data.shortfall),
+// submission_failed (500), restrictions_unavailable (503).
+// Expected states are 4xx; a store or lookup error is 500.
+func (c *ClientWithResponses) CreateServicePaymentWithResponse(ctx context.Context, body CreateServicePaymentJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateServicePaymentResponse, error) {
+	rsp, err := c.CreateServicePayment(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateServicePaymentResponse(rsp)
+}
+
+// QuoteServicePaymentWithBodyWithResponse performs a POST /service-payments/quote (the `QuoteServicePayment` operationId) request,
+// with any type of body and a specified content type.
+//
+// Prices a service payment: fiat amount, rate, USDT payout, paying amount, hold and fees, and the
+// balances that are short (shortfall). A quote with a shortfall is still 200 and carries a token;
+// create refuses it.
+//
+// Refusals (errors[].detail): service_payments_blocked (403), verified_email_required (403),
+// payer_data_unavailable (400), invalid_request (400), service not found (404),
+// service_unavailable (409), invalid_reference (400), invalid_amount (400),
+// amount_out_of_range (400), unsupported_asset (400), quoting_paused (409),
+// rate_unavailable (409), price_unavailable (409), payout_limit_exceeded (400),
+// payout_daily_limit (429), restrictions_unavailable (503).
+// Expected states are 4xx; a store or lookup error is 500.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) QuoteServicePaymentWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*QuoteServicePaymentResponse, error) {
+	rsp, err := c.QuoteServicePaymentWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseQuoteServicePaymentResponse(rsp)
+}
+
+// QuoteServicePaymentWithResponse performs a POST /service-payments/quote (the `QuoteServicePayment` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Prices a service payment: fiat amount, rate, USDT payout, paying amount, hold and fees, and the
+// balances that are short (shortfall). A quote with a shortfall is still 200 and carries a token;
+// create refuses it.
+//
+// Refusals (errors[].detail): service_payments_blocked (403), verified_email_required (403),
+// payer_data_unavailable (400), invalid_request (400), service not found (404),
+// service_unavailable (409), invalid_reference (400), invalid_amount (400),
+// amount_out_of_range (400), unsupported_asset (400), quoting_paused (409),
+// rate_unavailable (409), price_unavailable (409), payout_limit_exceeded (400),
+// payout_daily_limit (429), restrictions_unavailable (503).
+// Expected states are 4xx; a store or lookup error is 500.
+func (c *ClientWithResponses) QuoteServicePaymentWithResponse(ctx context.Context, body QuoteServicePaymentJSONRequestBody, reqEditors ...RequestEditorFn) (*QuoteServicePaymentResponse, error) {
+	rsp, err := c.QuoteServicePayment(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseQuoteServicePaymentResponse(rsp)
+}
+
+// GetServicePaymentWithResponse performs a GET /service-payments/{paymentID} (the `GetServicePayment` operationId) request.
+//
+// Returns one of the caller's service payments. An unknown ID, a malformed ID and another user's
+// payment all answer 404 service_payment_not_found.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetServicePaymentWithResponse(ctx context.Context, paymentID ServicePaymentPathParam, reqEditors ...RequestEditorFn) (*GetServicePaymentResponse, error) {
+	rsp, err := c.GetServicePayment(ctx, paymentID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetServicePaymentResponse(rsp)
+}
+
+// ReportServicePaymentWithBodyWithResponse performs a POST /service-payments/{paymentID}/reports (the `ReportServicePayment` operationId) request,
+// with any type of body and a specified content type.
+//
+// Reports a problem with one of the caller's service payments. Allowed while the payment is
+// requested, funded, claimed or paid; at most 5 reports per payment. text is never logged.
+//
+// Refusals (errors[].detail): invalid_request (400), service_payment_not_found (404), report_not_allowed (409),
+// service_payment_changed (409, after one stale retry), report_limit (429).
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ReportServicePaymentWithBodyWithResponse(ctx context.Context, paymentID ServicePaymentPathParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReportServicePaymentResponse, error) {
+	rsp, err := c.ReportServicePaymentWithBody(ctx, paymentID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReportServicePaymentResponse(rsp)
+}
+
+// ReportServicePaymentWithResponse performs a POST /service-payments/{paymentID}/reports (the `ReportServicePayment` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Reports a problem with one of the caller's service payments. Allowed while the payment is
+// requested, funded, claimed or paid; at most 5 reports per payment. text is never logged.
+//
+// Refusals (errors[].detail): invalid_request (400), service_payment_not_found (404), report_not_allowed (409),
+// service_payment_changed (409, after one stale retry), report_limit (429).
+func (c *ClientWithResponses) ReportServicePaymentWithResponse(ctx context.Context, paymentID ServicePaymentPathParam, body ReportServicePaymentJSONRequestBody, reqEditors ...RequestEditorFn) (*ReportServicePaymentResponse, error) {
+	rsp, err := c.ReportServicePayment(ctx, paymentID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReportServicePaymentResponse(rsp)
+}
+
+// ListServicesWithResponse performs a GET /services (the `ListServices` operationId) request.
+//
+// Lists the enabled services a payer can pay. Requires an authenticated user.
+// Answers {"data":[Service...]}; data is [] when no service is enabled.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListServicesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListServicesResponse, error) {
+	rsp, err := c.ListServices(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListServicesResponse(rsp)
 }
 
 // ParseGetAccountsResponse parses an HTTP response from a GetAccountsWithResponse call
@@ -4675,6 +6282,379 @@ func ParsePostSignatureResponse(rsp *http.Response) (*PostSignatureResponse, err
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest InternalServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListServicePaymentsResponse parses an HTTP response from a ListServicePaymentsWithResponse call
+func ParseListServicePaymentsResponse(rsp *http.Response) (*ListServicePaymentsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListServicePaymentsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DataServicePaymentList
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest InternalServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateServicePaymentResponse parses an HTTP response from a CreateServicePaymentWithResponse call
+func ParseCreateServicePaymentResponse(rsp *http.Response) (*CreateServicePaymentResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateServicePaymentResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DataServicePaymentCreateResult
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest DataServicePaymentCreateResult
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ServicePaymentInsufficientFunds
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest InternalServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseQuoteServicePaymentResponse parses an HTTP response from a QuoteServicePaymentWithResponse call
+func ParseQuoteServicePaymentResponse(rsp *http.Response) (*QuoteServicePaymentResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &QuoteServicePaymentResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DataServiceQuote
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest InternalServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetServicePaymentResponse parses an HTTP response from a GetServicePaymentWithResponse call
+func ParseGetServicePaymentResponse(rsp *http.Response) (*GetServicePaymentResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetServicePaymentResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DataServicePayment
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest InternalServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseReportServicePaymentResponse parses an HTTP response from a ReportServicePaymentWithResponse call
+func ParseReportServicePaymentResponse(rsp *http.Response) (*ReportServicePaymentResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReportServicePaymentResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DataServicePayment
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest InternalServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListServicesResponse parses an HTTP response from a ListServicesWithResponse call
+func ParseListServicesResponse(rsp *http.Response) (*ListServicesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListServicesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DataServiceList
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest InternalServerError

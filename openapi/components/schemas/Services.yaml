@@ -1,0 +1,51 @@
+Service:
+  description: A payable service in the catalogue. Only enabled services are listed by GET /services.
+  type: object
+  required:
+  - id
+  - name
+  - category
+  - country
+  - fiatCurrency
+  - minFiat
+  - maxFiat
+  - referenceFields
+  - enabled
+  properties:
+    id:
+      type: string
+      description: Service identifier, used as serviceId in quote requests.
+    name:
+      type: string
+    category:
+      type: string
+    country:
+      type: string
+    fiatCurrency:
+      type: string
+      description: Fiat currency code. Service payments are MXN only.
+    minFiat:
+      type: string
+      description: Smallest fiat amount accepted, as a decimal string.
+    maxFiat:
+      type: string
+      description: Largest fiat amount accepted, as a decimal string.
+    referenceFields:
+      type: array
+      description: Payer-supplied reference fields. Never null; at least one.
+      items:
+        $ref: '#/ServiceReferenceField'
+    enabled:
+      type: boolean
+ServiceReferenceField:
+  description: One payer-supplied reference field of a service.
+  type: object
+  required:
+  - label
+  - pattern
+  properties:
+    label:
+      type: string
+    pattern:
+      type: string
+      description: Regular expression the reference value must match.

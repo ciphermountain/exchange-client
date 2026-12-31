@@ -1,0 +1,44 @@
+paths:
+  /service-payments/quote:
+    post:
+      description: |
+        Prices a service payment: fiat amount, rate, USDT payout, paying amount, hold and fees, and the
+        balances that are short (shortfall). A quote with a shortfall is still 200 and carries a token;
+        create refuses it.
+
+        Refusals (errors[].detail): service_payments_blocked (403), verified_email_required (403),
+        payer_data_unavailable (400), invalid_request (400), service not found (404),
+        service_unavailable (409), invalid_reference (400), invalid_amount (400),
+        amount_out_of_range (400), unsupported_asset (400), quoting_paused (409),
+        rate_unavailable (409), price_unavailable (409), payout_limit_exceeded (400),
+        payout_daily_limit (429), restrictions_unavailable (503).
+        Expected states are 4xx; a store or lookup error is 500.
+      operationId: QuoteServicePayment
+      security:
+        - OAuth2: [write]
+      requestBody:
+        description: Quote request
+        required: true
+        content:
+          'application/json':
+            schema:
+              $ref: '../components/schemas/ServicePayments.yaml#/ServiceQuoteRequest'
+      responses:
+        200:
+          $ref: '../components/responses/ServicePayments.yaml#/DataServiceQuote'
+        400:
+          $ref: '../components/responses/ServicePayments.yaml#/ServicePaymentRefusal'
+        401:
+          $ref: '../components/responses/ServicePayments.yaml#/ServicePaymentRefusal'
+        403:
+          $ref: '../components/responses/ServicePayments.yaml#/ServicePaymentRefusal'
+        404:
+          $ref: '../components/responses/ServicePayments.yaml#/ServicePaymentRefusal'
+        409:
+          $ref: '../components/responses/ServicePayments.yaml#/ServicePaymentRefusal'
+        429:
+          $ref: '../components/responses/ServicePayments.yaml#/ServicePaymentRefusal'
+        500:
+          $ref: '../components/responses/InternalServerError.yaml#/InternalServerError'
+        503:
+          $ref: '../components/responses/ServicePayments.yaml#/ServicePaymentRefusal'
