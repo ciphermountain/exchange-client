@@ -1,0 +1,14 @@
+paths:
+  /services:
+    get:
+      description: |
+        Lists the enabled services a payer can pay. Requires an authenticated user.
+        Answers {"data":[Service...]}; data is [] when no service is enabled.
+      operationId: ListServices
+      responses:
+        200:
+          $ref: '../components/responses/ServicePayments.yaml#/DataServiceList'
+        401:
+          $ref: '../components/responses/ServicePayments.yaml#/ServicePaymentRefusal'
+        500:
+          $ref: '../components/responses/InternalServerError.yaml#/InternalServerError'

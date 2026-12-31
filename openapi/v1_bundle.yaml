@@ -376,6 +376,180 @@ paths:
           $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/Error'
+  /services:
+    get:
+      description: |
+        Lists the enabled services a payer can pay. Requires an authenticated user.
+        Answers {"data":[Service...]}; data is [] when no service is enabled.
+      operationId: ListServices
+      responses:
+        '200':
+          $ref: '#/components/responses/DataServiceList'
+        '401':
+          $ref: '#/components/responses/ServicePaymentRefusal'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /service-payments/quote:
+    post:
+      description: |
+        Prices a service payment: fiat amount, rate, USDT payout, paying amount, hold and fees, and the
+        balances that are short (shortfall). A quote with a shortfall is still 200 and carries a token;
+        create refuses it.
+
+        Refusals (errors[].detail): service_payments_blocked (403), verified_email_required (403),
+        payer_data_unavailable (400), invalid_request (400), service not found (404),
+        service_unavailable (409), invalid_reference (400), invalid_amount (400),
+        amount_out_of_range (400), unsupported_asset (400), quoting_paused (409),
+        rate_unavailable (409), price_unavailable (409), payout_limit_exceeded (400),
+        payout_daily_limit (429), restrictions_unavailable (503).
+        Expected states are 4xx; a store or lookup error is 500.
+      operationId: QuoteServicePayment
+      security:
+        - OAuth2:
+            - write
+      requestBody:
+        description: Quote request
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceQuoteRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/DataServiceQuote'
+        '400':
+          $ref: '#/components/responses/ServicePaymentRefusal'
+        '401':
+          $ref: '#/components/responses/ServicePaymentRefusal'
+        '403':
+          $ref: '#/components/responses/ServicePaymentRefusal'
+        '404':
+          $ref: '#/components/responses/ServicePaymentRefusal'
+        '409':
+          $ref: '#/components/responses/ServicePaymentRefusal'
+        '429':
+          $ref: '#/components/responses/ServicePaymentRefusal'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServicePaymentRefusal'
+  /service-payments:
+    get:
+      description: |
+        Lists the caller's service payments, newest first. limit is 1..100 (default 20).
+        payments is [] when there are none; truncated is true when more exist.
+        Refusal: invalid_limit (400).
+      operationId: ListServicePayments
+      parameters:
+        - $ref: '#/components/parameters/ServicePaymentLimitQueryParam'
+      responses:
+        '200':
+          $ref: '#/components/responses/DataServicePaymentList'
+        '400':
+          $ref: '#/components/responses/ServicePaymentRefusal'
+        '401':
+          $ref: '#/components/responses/ServicePaymentRefusal'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      description: |
+        Creates a service payment from a quote token and publishes its payout chain.
+        201 on a new payment; 200 on a replay of the same quote. A 200 is not success by itself:
+        read data.payment.status (it can be failed after a submit that did not publish).
+
+        Refusals (errors[].detail): service_payments_blocked (403), verified_email_required (403),
+        payer_data_unavailable (400), invalid_request (400), invalid_quote (400), quote_expired (409),
+        invalid_reference (400), invalid_amount (400), amount_out_of_range (400), unsupported_asset (400),
+        service not found (404), service_unavailable (409), payout_limit_exceeded (400),
+        payout_daily_limit (429), quoting_paused (409), rate_unavailable (409),
+        price_unavailable (409), insufficient_funds (409, with data.shortfall),
+        submission_failed (500), restrictions_unavailable (503).
+        Expected states are 4xx; a store or lookup error is 500.
+      operationId: CreateServicePayment
+      security:
+        - OAuth2:
+            - write
+      requestBody:
+        description: Create request
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServicePaymentRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/DataServicePaymentCreateResult'
+        '201':
+          $ref: '#/components/responses/DataServicePaymentCreateResult'
+        '400':
+          $ref: '#/components/responses/ServicePaymentRefusal'
+        '401':
+          $ref: '#/components/responses/ServicePaymentRefusal'
+        '403':
+          $ref: '#/components/responses/ServicePaymentRefusal'
+        '404':
+          $ref: '#/components/responses/ServicePaymentRefusal'
+        '409':
+          $ref: '#/components/responses/ServicePaymentInsufficientFunds'
+        '429':
+          $ref: '#/components/responses/ServicePaymentRefusal'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServicePaymentRefusal'
+  /service-payments/{paymentID}:
+    parameters:
+      - $ref: '#/components/parameters/ServicePaymentPathParam'
+    get:
+      description: |
+        Returns one of the caller's service payments. An unknown ID, a malformed ID and another user's
+        payment all answer 404 service_payment_not_found.
+      operationId: GetServicePayment
+      responses:
+        '200':
+          $ref: '#/components/responses/DataServicePayment'
+        '401':
+          $ref: '#/components/responses/ServicePaymentRefusal'
+        '404':
+          $ref: '#/components/responses/ServicePaymentRefusal'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /service-payments/{paymentID}/reports:
+    parameters:
+      - $ref: '#/components/parameters/ServicePaymentPathParam'
+    post:
+      description: |
+        Reports a problem with one of the caller's service payments. Allowed while the payment is
+        requested, funded, claimed or paid; at most 5 reports per payment. text is never logged.
+
+        Refusals (errors[].detail): invalid_request (400), service_payment_not_found (404), report_not_allowed (409),
+        service_payment_changed (409, after one stale retry), report_limit (429).
+      operationId: ReportServicePayment
+      security:
+        - OAuth2:
+            - write
+      requestBody:
+        description: Problem report
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProblemReport'
+      responses:
+        '200':
+          $ref: '#/components/responses/DataServicePayment'
+        '400':
+          $ref: '#/components/responses/ServicePaymentRefusal'
+        '401':
+          $ref: '#/components/responses/ServicePaymentRefusal'
+        '404':
+          $ref: '#/components/responses/ServicePaymentRefusal'
+        '409':
+          $ref: '#/components/responses/ServicePaymentRefusal'
+        '429':
+          $ref: '#/components/responses/ServicePaymentRefusal'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
 components:
   schemas:
     ResponseError:
@@ -849,6 +1023,348 @@ components:
           type: string
         depth:
           type: string
+    ServiceReferenceField:
+      description: One payer-supplied reference field of a service.
+      type: object
+      required:
+        - label
+        - pattern
+      properties:
+        label:
+          type: string
+        pattern:
+          type: string
+          description: Regular expression the reference value must match.
+    Service:
+      description: A payable service in the catalogue. Only enabled services are listed by GET /services.
+      type: object
+      required:
+        - id
+        - name
+        - category
+        - country
+        - fiatCurrency
+        - minFiat
+        - maxFiat
+        - referenceFields
+        - enabled
+      properties:
+        id:
+          type: string
+          description: Service identifier, used as serviceId in quote requests.
+        name:
+          type: string
+        category:
+          type: string
+        country:
+          type: string
+        fiatCurrency:
+          type: string
+          description: Fiat currency code. Service payments are MXN only.
+        minFiat:
+          type: string
+          description: Smallest fiat amount accepted, as a decimal string.
+        maxFiat:
+          type: string
+          description: Largest fiat amount accepted, as a decimal string.
+        referenceFields:
+          type: array
+          description: Payer-supplied reference fields. Never null; at least one.
+          items:
+            $ref: '#/components/schemas/ServiceReferenceField'
+        enabled:
+          type: boolean
+    ServiceQuoteRequest:
+      description: Request for a quote to pay a fiat service bill in a crypto asset.
+      type: object
+      required:
+        - serviceId
+        - fiatAmount
+        - reference
+        - payingAsset
+        - clientTimezone
+        - clientLocale
+      properties:
+        serviceId:
+          type: string
+        fiatAmount:
+          type: string
+          description: Amount in fiat as a decimal string, for example "900.00".
+        reference:
+          type: object
+          description: Payer-supplied reference, keyed by the service's reference field labels.
+          additionalProperties:
+            type: string
+        payingAsset:
+          type: string
+          description: Asset the payer pays with. BTC is refused with unsupported_asset.
+        clientTimezone:
+          type: string
+          description: IANA time zone of the payer, for example America/Mexico_City.
+        clientLocale:
+          type: string
+          description: BCP 47 locale of the payer, for example es-MX.
+    ServiceFee:
+      type: object
+      required:
+        - symbol
+        - quantity
+      properties:
+        symbol:
+          type: string
+        quantity:
+          type: string
+    Shortfall:
+      description: A balance that does not cover what the payment needs. available is the balance net of holds.
+      type: object
+      required:
+        - symbol
+        - required
+        - available
+      properties:
+        symbol:
+          type: string
+        required:
+          type: string
+        available:
+          type: string
+    ServiceQuote:
+      description: |
+        A priced quote. quote is a signed token that create requires; it expires at expiresAt.
+        A quote with a non-empty shortfall still carries a token, but create refuses it with insufficient_funds.
+      type: object
+      required:
+        - quote
+        - serviceId
+        - fiatAmount
+        - fiatCurrency
+        - rate
+        - rateId
+        - usdtAmount
+        - payingAsset
+        - payingAmount
+        - holdAmount
+        - tradeFee
+        - paymentFee
+        - shortfall
+        - quotedAt
+        - expiresAt
+      properties:
+        quote:
+          type: string
+          description: Opaque signed token. Never logged.
+        serviceId:
+          type: string
+        fiatAmount:
+          type: string
+        fiatCurrency:
+          type: string
+        rate:
+          type: string
+          description: Fiat rate per USDT, six decimal places.
+        rateId:
+          type: string
+        usdtAmount:
+          type: string
+          description: USDT paid out, six decimal places.
+        payingAsset:
+          type: string
+        payingAmount:
+          type: string
+          description: Amount of the paying asset the payer sends.
+        holdAmount:
+          type: string
+          description: Amount of the paying asset held on the account until the payout is made.
+        tradeFee:
+          $ref: '#/components/schemas/ServiceFee'
+        paymentFee:
+          $ref: '#/components/schemas/ServiceFee'
+        shortfall:
+          type: array
+          description: Balances that do not cover the payment, net of holds. Empty array when they cover it. Never null.
+          items:
+            $ref: '#/components/schemas/Shortfall'
+        quotedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+    ServicePaymentHistoryEntry:
+      type: object
+      required:
+        - action
+        - status
+        - at
+      properties:
+        action:
+          type: string
+        status:
+          type: string
+        at:
+          type: string
+          format: date-time
+    ServicePayment:
+      description: |
+        A service payment as the payer sees it. The same object is returned by create, list, view and report.
+        Compliance, arbiter, owner and account data, receipts and rate sources are never included.
+        The statuses are: requested, funded, claimed, paid, settled, refunded, failed.
+      type: object
+      required:
+        - id
+        - status
+        - serviceId
+        - reference
+        - fiatAmount
+        - fiatCurrency
+        - rate
+        - usdtAmount
+        - tradeFee
+        - paymentFee
+        - createdAt
+        - updatedAt
+        - history
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          enum:
+            - requested
+            - funded
+            - claimed
+            - paid
+            - settled
+            - refunded
+            - failed
+        serviceId:
+          type: string
+        reference:
+          type: string
+          description: The reference the payer supplied.
+        fiatAmount:
+          type: string
+        fiatCurrency:
+          type: string
+        rate:
+          type: string
+        usdtAmount:
+          type: string
+        tradeFee:
+          $ref: '#/components/schemas/ServiceFee'
+        paymentFee:
+          $ref: '#/components/schemas/ServiceFee'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        history:
+          type: array
+          description: Events of the payment, oldest first. Never null.
+          items:
+            $ref: '#/components/schemas/ServicePaymentHistoryEntry'
+    ServicePaymentList:
+      description: The account's service payments, newest first.
+      type: object
+      required:
+        - payments
+        - truncated
+      properties:
+        payments:
+          type: array
+          description: Never null; an empty list is [].
+          items:
+            $ref: '#/components/schemas/ServicePayment'
+        truncated:
+          type: boolean
+          description: true when more payments exist than the limit returned.
+    ServicePaymentRequest:
+      description: Request to create a service payment from a quote. Service, amount, asset and rate come only from the quote token.
+      type: object
+      required:
+        - quote
+        - reference
+        - clientTimezone
+        - clientLocale
+      properties:
+        quote:
+          type: string
+          description: The quote token from POST /service-payments/quote.
+        reference:
+          type: object
+          description: Payer-supplied reference. Must match the reference that was quoted.
+          additionalProperties:
+            type: string
+        clientTimezone:
+          type: string
+        clientLocale:
+          type: string
+    FiatPayout:
+      description: The fiat payout chained to a payment, with the quoted terms it is checked against. Rebuilt from the stored payment and the quote token on every answer.
+      type: object
+      required:
+        - currency
+        - amount
+        - rate
+        - rateId
+        - usdtAmount
+        - quotedAt
+        - expiresAt
+        - fee
+      properties:
+        currency:
+          type: string
+        amount:
+          type: string
+          description: Fiat amount to pay out.
+        rate:
+          type: string
+        rateId:
+          type: string
+        usdtAmount:
+          type: string
+        quotedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        fee:
+          $ref: '#/components/schemas/ServiceFee'
+    ServicePaymentCreateResult:
+      description: |
+        Answer to POST /service-payments. 201 on a new payment, 200 on a replay of the same quote.
+        A 200 is not success by itself: read payment.status (it can be failed).
+      type: object
+      required:
+        - payment
+        - fiatPayout
+      properties:
+        payment:
+          $ref: '#/components/schemas/ServicePayment'
+        fiatPayout:
+          $ref: '#/components/schemas/FiatPayout'
+    ProblemReport:
+      description: |
+        A payer's report of a problem with a payment. text is required when reason is other.
+        text holds at most 500 characters and is never logged.
+      type: object
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          enum:
+            - not_paid
+            - wrong_amount
+            - wrong_reference
+            - other
+        text:
+          type: string
+          maxLength: 500
+          description: Free text, at most 500 characters. Required when reason is other.
   responses:
     InternalServerError:
       description: Internal server error
@@ -988,6 +1504,76 @@ components:
                 type: array
                 items:
                   $ref: '#/components/schemas/SnapshotItem'
+    DataServiceList:
+      description: OK
+      content:
+        application/json:
+          schema:
+            properties:
+              data:
+                type: array
+                description: Enabled services. Never null.
+                items:
+                  $ref: '#/components/schemas/Service'
+    ServicePaymentRefusal:
+      description: Refused. errors[].detail holds the code listed for this operation.
+      content:
+        application/json:
+          schema:
+            properties:
+              errors:
+                $ref: '#/components/schemas/ResponseErrorList'
+    DataServiceQuote:
+      description: OK
+      content:
+        application/json:
+          schema:
+            properties:
+              data:
+                $ref: '#/components/schemas/ServiceQuote'
+    DataServicePaymentList:
+      description: OK
+      content:
+        application/json:
+          schema:
+            properties:
+              data:
+                $ref: '#/components/schemas/ServicePaymentList'
+    DataServicePaymentCreateResult:
+      description: Created (201) for a new payment; OK (200) for a replay. Read data.payment.status.
+      content:
+        application/json:
+          schema:
+            properties:
+              data:
+                $ref: '#/components/schemas/ServicePaymentCreateResult'
+    ServicePaymentInsufficientFunds:
+      description: Refused with insufficient_funds. data.shortfall lists each balance that is short.
+      content:
+        application/json:
+          schema:
+            properties:
+              data:
+                type: object
+                nullable: true
+                required:
+                  - shortfall
+                properties:
+                  shortfall:
+                    type: array
+                    description: Never null.
+                    items:
+                      $ref: '#/components/schemas/Shortfall'
+              errors:
+                $ref: '#/components/schemas/ResponseErrorList'
+    DataServicePayment:
+      description: OK
+      content:
+        application/json:
+          schema:
+            properties:
+              data:
+                $ref: '#/components/schemas/ServicePayment'
   parameters:
     AccountPathParam:
       in: path
@@ -1051,3 +1637,21 @@ components:
       required: false
       schema:
         $ref: '#/components/schemas/TimeSpanType'
+    ServicePaymentLimitQueryParam:
+      in: query
+      name: limit
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+      description: Maximum number of payments to return. Values outside 1..100 answer 400 invalid_limit.
+    ServicePaymentPathParam:
+      in: path
+      name: paymentID
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: The service payment identifier. Unknown, malformed and other users' payments all answer 404.

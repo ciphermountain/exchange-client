@@ -1,0 +1,18 @@
+paths:
+  /service-payments/{paymentID}:
+    parameters:
+      - $ref: '../components/parameters/ServicePayments.yaml#/ServicePaymentPathParam'
+    get:
+      description: |
+        Returns one of the caller's service payments. An unknown ID, a malformed ID and another user's
+        payment all answer 404 service_payment_not_found.
+      operationId: GetServicePayment
+      responses:
+        200:
+          $ref: '../components/responses/ServicePayments.yaml#/DataServicePayment'
+        401:
+          $ref: '../components/responses/ServicePayments.yaml#/ServicePaymentRefusal'
+        404:
+          $ref: '../components/responses/ServicePayments.yaml#/ServicePaymentRefusal'
+        500:
+          $ref: '../components/responses/InternalServerError.yaml#/InternalServerError'

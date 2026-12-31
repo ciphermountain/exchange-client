@@ -30,3 +30,13 @@ paths:
     $ref: 'paths/markets@{market}history.yaml#/paths/~1markets~1%7Bmarket%7D~1history'
   /markets/{market}/snapshot:
     $ref: 'paths/markets@{market}snapshot.yaml#/paths/~1markets~1%7Bmarket%7D~1snapshot'
+  /services:
+    $ref: 'paths/services.yaml#/paths/~1services'
+  /service-payments/quote:
+    $ref: 'paths/service-paymentsquote.yaml#/paths/~1service-payments~1quote'
+  /service-payments:
+    $ref: 'paths/service-payments.yaml#/paths/~1service-payments'
+  /service-payments/{paymentID}:
+    $ref: 'paths/service-payments@{paymentID}.yaml#/paths/~1service-payments~1%7BpaymentID%7D'
+  /service-payments/{paymentID}/reports:
+    $ref: 'paths/service-payments@{paymentID}reports.yaml#/paths/~1service-payments~1%7BpaymentID%7D~1reports'

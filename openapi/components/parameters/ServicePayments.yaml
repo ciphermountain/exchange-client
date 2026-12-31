@@ -1,0 +1,18 @@
+ServicePaymentPathParam:
+  in: path
+  name: paymentID
+  required: true
+  schema:
+    type: string
+    format: uuid
+  description: The service payment identifier. Unknown, malformed and other users' payments all answer 404.
+ServicePaymentLimitQueryParam:
+  in: query
+  name: limit
+  required: false
+  schema:
+    type: integer
+    minimum: 1
+    maximum: 100
+    default: 20
+  description: Maximum number of payments to return. Values outside 1..100 answer 400 invalid_limit.

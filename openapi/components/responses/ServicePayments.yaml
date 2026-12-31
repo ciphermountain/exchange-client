@@ -1,0 +1,70 @@
+DataServiceList:
+  description: OK
+  content:
+    'application/json':
+      schema:
+        properties:
+          data:
+            type: array
+            description: Enabled services. Never null.
+            items:
+              $ref: '../schemas/Services.yaml#/Service'
+DataServiceQuote:
+  description: OK
+  content:
+    'application/json':
+      schema:
+        properties:
+          data:
+            $ref: '../schemas/ServicePayments.yaml#/ServiceQuote'
+DataServicePaymentList:
+  description: OK
+  content:
+    'application/json':
+      schema:
+        properties:
+          data:
+            $ref: '../schemas/ServicePayments.yaml#/ServicePaymentList'
+DataServicePayment:
+  description: OK
+  content:
+    'application/json':
+      schema:
+        properties:
+          data:
+            $ref: '../schemas/ServicePayments.yaml#/ServicePayment'
+DataServicePaymentCreateResult:
+  description: Created (201) for a new payment; OK (200) for a replay. Read data.payment.status.
+  content:
+    'application/json':
+      schema:
+        properties:
+          data:
+            $ref: '../schemas/ServicePayments.yaml#/ServicePaymentCreateResult'
+ServicePaymentRefusal:
+  description: Refused. errors[].detail holds the code listed for this operation.
+  content:
+    'application/json':
+      schema:
+        properties:
+          errors:
+            $ref: '../schemas/ResponseError.yaml#/ResponseErrorList'
+ServicePaymentInsufficientFunds:
+  description: Refused with insufficient_funds. data.shortfall lists each balance that is short.
+  content:
+    'application/json':
+      schema:
+        properties:
+          data:
+            type: object
+            nullable: true
+            required:
+            - shortfall
+            properties:
+              shortfall:
+                type: array
+                description: Never null.
+                items:
+                  $ref: '../schemas/ServicePayments.yaml#/Shortfall'
+          errors:
+            $ref: '../schemas/ResponseError.yaml#/ResponseErrorList'
