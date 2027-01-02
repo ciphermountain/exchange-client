@@ -616,6 +616,24 @@ type ProblemReportReason string
 // RecipientType Recipient Type: * `LOCAL` - recipient public id within Xifer system * `REMOTE` - recipient value is an address defined by the provided symbol
 type RecipientType string
 
+// ResolveReportRequest Staff only. Resolves the open customer report on a payment. note is an admin note: it is never logged
+// and never shown to the customer. historyLength is the number of history events in the admin detail view
+// the caller read; the resolve is refused if the history has grown since.
+type ResolveReportRequest struct {
+	// HistoryLength Number of entries in the events of the admin detail view the caller read.
+	HistoryLength int `json:"historyLength"`
+
+	// Note Admin note, 1 to 500 characters. Never logged.
+	Note string `json:"note"`
+}
+
+// ResolveReportResult Staff only. Answer to a resolve. created is false for a repeat of the same request, which writes nothing.
+type ResolveReportResult struct {
+	// Created true when this request resolved the report; false for a repeat of the same request.
+	Created   bool   `json:"created"`
+	PaymentId string `json:"paymentId"`
+}
+
 // ResponseError defines model for ResponseError.
 type ResponseError struct {
 	Detail string `json:"detail"`
@@ -656,24 +674,36 @@ type ServiceFee struct {
 // ServicePayment A service payment as the payer sees it. The same object is returned by create, list, view and report.
 // Compliance, arbiter, owner and account data, receipts and rate sources are never included.
 // The statuses are: requested, funded, claimed, paid, settled, refunded, failed.
+// status shows settled from the moment the release is approved, before the payout is made.
 type ServicePayment struct {
 	CreatedAt    time.Time `json:"createdAt"`
 	FiatAmount   string    `json:"fiatAmount"`
 	FiatCurrency string    `json:"fiatCurrency"`
 
-	// History Events of the payment, oldest first. Never null.
+	// History Events of the payment, oldest first. Never null. Entries carry only action, status and at:
+	// never actor or note. Admin resolutions and system checks are omitted.
 	History    []ServicePaymentHistoryEntry `json:"history"`
 	Id         string                       `json:"id"`
 	PaymentFee ServiceFee                   `json:"paymentFee"`
 	Rate       string                       `json:"rate"`
 
 	// Reference The reference the payer supplied.
-	Reference  string               `json:"reference"`
-	ServiceId  string               `json:"serviceId"`
-	Status     ServicePaymentStatus `json:"status"`
-	TradeFee   ServiceFee           `json:"tradeFee"`
-	UpdatedAt  time.Time            `json:"updatedAt"`
-	UsdtAmount string               `json:"usdtAmount"`
+	Reference string `json:"reference"`
+
+	// ReportAllowed true when a report can still be made on this payment.
+	ReportAllowed *bool `json:"reportAllowed,omitempty"`
+
+	// ReportOpen true when a customer report on this payment is open.
+	ReportOpen *bool `json:"reportOpen,omitempty"`
+
+	// ReviewEndsAt Present only while the shown status is paid and no release decision exists: the time the review
+	// window ends. Before this time an admin cannot approve the release.
+	ReviewEndsAt *time.Time           `json:"reviewEndsAt,omitempty"`
+	ServiceId    string               `json:"serviceId"`
+	Status       ServicePaymentStatus `json:"status"`
+	TradeFee     ServiceFee           `json:"tradeFee"`
+	UpdatedAt    time.Time            `json:"updatedAt"`
+	UsdtAmount   string               `json:"usdtAmount"`
 }
 
 // ServicePaymentStatus defines model for ServicePayment.Status.
@@ -688,6 +718,7 @@ type ServicePaymentCreateResult struct {
 	// Payment A service payment as the payer sees it. The same object is returned by create, list, view and report.
 	// Compliance, arbiter, owner and account data, receipts and rate sources are never included.
 	// The statuses are: requested, funded, claimed, paid, settled, refunded, failed.
+	// status shows settled from the moment the release is approved, before the payout is made.
 	Payment ServicePayment `json:"payment"`
 }
 
@@ -931,6 +962,12 @@ type DataPriceHistoryList struct {
 	Data *[]PriceHistoryItem `json:"data,omitempty"`
 }
 
+// DataResolveReportResult defines model for DataResolveReportResult.
+type DataResolveReportResult struct {
+	// Data Staff only. Answer to a resolve. created is false for a repeat of the same request, which writes nothing.
+	Data *ResolveReportResult `json:"data,omitempty"`
+}
+
 // DataServiceList defines model for DataServiceList.
 type DataServiceList struct {
 	// Data Enabled services. Never null.
@@ -942,6 +979,7 @@ type DataServicePayment struct {
 	// Data A service payment as the payer sees it. The same object is returned by create, list, view and report.
 	// Compliance, arbiter, owner and account data, receipts and rate sources are never included.
 	// The statuses are: requested, funded, claimed, paid, settled, refunded, failed.
+	// status shows settled from the moment the release is approved, before the payout is made.
 	Data *ServicePayment `json:"data,omitempty"`
 }
 
@@ -1084,6 +1122,9 @@ type UpdatePaymentOrderChainJSONRequestBody = PatchCommandList
 
 // CreateTransactionJSONRequestBody defines body for CreateTransaction for application/json ContentType.
 type CreateTransactionJSONRequestBody = TransactionRequest
+
+// ResolveServicePaymentReportJSONRequestBody defines body for ResolveServicePaymentReport for application/json ContentType.
+type ResolveServicePaymentReportJSONRequestBody = ResolveReportRequest
 
 // CreateServicePaymentJSONRequestBody defines body for CreateServicePayment for application/json ContentType.
 type CreateServicePaymentJSONRequestBody = ServicePaymentRequest
@@ -1379,6 +1420,34 @@ type ClientInterface interface {
 	// Get details on a transaction item.
 	GetTransaction(ctx context.Context, accountID AccountPathParam, transactionID TransactionPathParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ResolveServicePaymentReportWithBody performs a POST /admin/service-payments/{paymentID}/reports/resolve (the `ResolveServicePaymentReport` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Staff only. Resolves the open customer report on a service payment. The note and the caller are
+	// recorded in the payment history; the customer never sees them. Allowed on any status, including refunded.
+	// historyLength is the number of history events of the admin detail view the caller read.
+	// A repeat of the same request answers 200 with created false and writes nothing.
+	// Without the service-payments:admin scope the answer is 403.
+	//
+	// Refusals (errors[].detail): incorrect routing (400, bad body or historyLength below 1), invalid_note (400), own_payment (403),
+	// service_payment_not_found (404), service_payment_changed (409), service_payment_no_open_report (409).
+	// Expected states are 4xx; a store or lookup error is 500.
+	ResolveServicePaymentReportWithBody(ctx context.Context, paymentID ServicePaymentPathParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ResolveServicePaymentReport performs a POST /admin/service-payments/{paymentID}/reports/resolve (the `ResolveServicePaymentReport` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Staff only. Resolves the open customer report on a service payment. The note and the caller are
+	// recorded in the payment history; the customer never sees them. Allowed on any status, including refunded.
+	// historyLength is the number of history events of the admin detail view the caller read.
+	// A repeat of the same request answers 200 with created false and writes nothing.
+	// Without the service-payments:admin scope the answer is 403.
+	//
+	// Refusals (errors[].detail): incorrect routing (400, bad body or historyLength below 1), invalid_note (400), own_payment (403),
+	// service_payment_not_found (404), service_payment_changed (409), service_payment_no_open_report (409).
+	// Expected states are 4xx; a store or lookup error is 500.
+	ResolveServicePaymentReport(ctx context.Context, paymentID ServicePaymentPathParam, body ResolveServicePaymentReportJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetMarketHistory performs a GET /markets/{market}/history (the `GetMarketHistory` operationId) request.
 	//
 	// Get market history.
@@ -1486,6 +1555,7 @@ type ClientInterface interface {
 	//
 	// Refusals (errors[].detail): invalid_request (400), service_payment_not_found (404), report_not_allowed (409),
 	// service_payment_changed (409, after one stale retry), report_limit (429).
+	// report_not_allowed (409) is also answered once an approval or refund is requested for the payment.
 	ReportServicePaymentWithBody(ctx context.Context, paymentID ServicePaymentPathParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReportServicePayment performs a POST /service-payments/{paymentID}/reports (the `ReportServicePayment` operationId) request.
@@ -1496,6 +1566,7 @@ type ClientInterface interface {
 	//
 	// Refusals (errors[].detail): invalid_request (400), service_payment_not_found (404), report_not_allowed (409),
 	// service_payment_changed (409, after one stale retry), report_limit (429).
+	// report_not_allowed (409) is also answered once an approval or refund is requested for the payment.
 	ReportServicePayment(ctx context.Context, paymentID ServicePaymentPathParam, body ReportServicePaymentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListServices performs a GET /services (the `ListServices` operationId) request.
@@ -1815,6 +1886,54 @@ func (c *Client) GetTransaction(ctx context.Context, accountID AccountPathParam,
 	return c.Client.Do(req)
 }
 
+// ResolveServicePaymentReportWithBody performs a POST /admin/service-payments/{paymentID}/reports/resolve (the `ResolveServicePaymentReport` operationId) request,
+// with any type of body and a specified content type.
+//
+// Staff only. Resolves the open customer report on a service payment. The note and the caller are
+// recorded in the payment history; the customer never sees them. Allowed on any status, including refunded.
+// historyLength is the number of history events of the admin detail view the caller read.
+// A repeat of the same request answers 200 with created false and writes nothing.
+// Without the service-payments:admin scope the answer is 403.
+//
+// Refusals (errors[].detail): incorrect routing (400, bad body or historyLength below 1), invalid_note (400), own_payment (403),
+// service_payment_not_found (404), service_payment_changed (409), service_payment_no_open_report (409).
+// Expected states are 4xx; a store or lookup error is 500.
+func (c *Client) ResolveServicePaymentReportWithBody(ctx context.Context, paymentID ServicePaymentPathParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewResolveServicePaymentReportRequestWithBody(c.Server, paymentID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ResolveServicePaymentReport performs a POST /admin/service-payments/{paymentID}/reports/resolve (the `ResolveServicePaymentReport` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Staff only. Resolves the open customer report on a service payment. The note and the caller are
+// recorded in the payment history; the customer never sees them. Allowed on any status, including refunded.
+// historyLength is the number of history events of the admin detail view the caller read.
+// A repeat of the same request answers 200 with created false and writes nothing.
+// Without the service-payments:admin scope the answer is 403.
+//
+// Refusals (errors[].detail): incorrect routing (400, bad body or historyLength below 1), invalid_note (400), own_payment (403),
+// service_payment_not_found (404), service_payment_changed (409), service_payment_no_open_report (409).
+// Expected states are 4xx; a store or lookup error is 500.
+func (c *Client) ResolveServicePaymentReport(ctx context.Context, paymentID ServicePaymentPathParam, body ResolveServicePaymentReportJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewResolveServicePaymentReportRequest(c.Server, paymentID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // GetMarketHistory performs a GET /markets/{market}/history (the `GetMarketHistory` operationId) request.
 //
 // Get market history.
@@ -2022,6 +2141,7 @@ func (c *Client) GetServicePayment(ctx context.Context, paymentID ServicePayment
 //
 // Refusals (errors[].detail): invalid_request (400), service_payment_not_found (404), report_not_allowed (409),
 // service_payment_changed (409, after one stale retry), report_limit (429).
+// report_not_allowed (409) is also answered once an approval or refund is requested for the payment.
 func (c *Client) ReportServicePaymentWithBody(ctx context.Context, paymentID ServicePaymentPathParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReportServicePaymentRequestWithBody(c.Server, paymentID, contentType, body)
 	if err != nil {
@@ -2042,6 +2162,7 @@ func (c *Client) ReportServicePaymentWithBody(ctx context.Context, paymentID Ser
 //
 // Refusals (errors[].detail): invalid_request (400), service_payment_not_found (404), report_not_allowed (409),
 // service_payment_changed (409, after one stale retry), report_limit (429).
+// report_not_allowed (409) is also answered once an approval or refund is requested for the payment.
 func (c *Client) ReportServicePayment(ctx context.Context, paymentID ServicePaymentPathParam, body ReportServicePaymentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReportServicePaymentRequest(c.Server, paymentID, body)
 	if err != nil {
@@ -2773,6 +2894,53 @@ func NewGetTransactionRequest(server string, accountID AccountPathParam, transac
 	return req, nil
 }
 
+// NewResolveServicePaymentReportRequest calls the generic ResolveServicePaymentReport builder with application/json body
+func NewResolveServicePaymentReportRequest(server string, paymentID ServicePaymentPathParam, body ResolveServicePaymentReportJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewResolveServicePaymentReportRequestWithBody(server, paymentID, "application/json", bodyReader)
+}
+
+// NewResolveServicePaymentReportRequestWithBody constructs an http.Request for the ResolveServicePaymentReport method, with any body, and a specified content type
+func NewResolveServicePaymentReportRequestWithBody(server string, paymentID ServicePaymentPathParam, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "paymentID", paymentID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/admin/service-payments/%s/reports/resolve", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetMarketHistoryRequest constructs an http.Request for the GetMarketHistory method
 func NewGetMarketHistoryRequest(server string, market MarketPathParam, params *GetMarketHistoryParams) (*http.Request, error) {
 	var err error
@@ -3450,6 +3618,36 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetTransactionWithResponse(ctx context.Context, accountID AccountPathParam, transactionID TransactionPathParam, reqEditors ...RequestEditorFn) (*GetTransactionResponse, error)
 
+	// ResolveServicePaymentReportWithBodyWithResponse performs a POST /admin/service-payments/{paymentID}/reports/resolve (the `ResolveServicePaymentReport` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Staff only. Resolves the open customer report on a service payment. The note and the caller are
+	// recorded in the payment history; the customer never sees them. Allowed on any status, including refunded.
+	// historyLength is the number of history events of the admin detail view the caller read.
+	// A repeat of the same request answers 200 with created false and writes nothing.
+	// Without the service-payments:admin scope the answer is 403.
+	//
+	// Refusals (errors[].detail): incorrect routing (400, bad body or historyLength below 1), invalid_note (400), own_payment (403),
+	// service_payment_not_found (404), service_payment_changed (409), service_payment_no_open_report (409).
+	// Expected states are 4xx; a store or lookup error is 500.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ResolveServicePaymentReportWithBodyWithResponse(ctx context.Context, paymentID ServicePaymentPathParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ResolveServicePaymentReportResponse, error)
+
+	// ResolveServicePaymentReportWithResponse performs a POST /admin/service-payments/{paymentID}/reports/resolve (the `ResolveServicePaymentReport` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Staff only. Resolves the open customer report on a service payment. The note and the caller are
+	// recorded in the payment history; the customer never sees them. Allowed on any status, including refunded.
+	// historyLength is the number of history events of the admin detail view the caller read.
+	// A repeat of the same request answers 200 with created false and writes nothing.
+	// Without the service-payments:admin scope the answer is 403.
+	//
+	// Refusals (errors[].detail): incorrect routing (400, bad body or historyLength below 1), invalid_note (400), own_payment (403),
+	// service_payment_not_found (404), service_payment_changed (409), service_payment_no_open_report (409).
+	// Expected states are 4xx; a store or lookup error is 500.
+	ResolveServicePaymentReportWithResponse(ctx context.Context, paymentID ServicePaymentPathParam, body ResolveServicePaymentReportJSONRequestBody, reqEditors ...RequestEditorFn) (*ResolveServicePaymentReportResponse, error)
+
 	// GetMarketHistoryWithResponse performs a GET /markets/{market}/history (the `GetMarketHistory` operationId) request.
 	//
 	// Get market history.
@@ -3573,6 +3771,7 @@ type ClientWithResponsesInterface interface {
 	//
 	// Refusals (errors[].detail): invalid_request (400), service_payment_not_found (404), report_not_allowed (409),
 	// service_payment_changed (409, after one stale retry), report_limit (429).
+	// report_not_allowed (409) is also answered once an approval or refund is requested for the payment.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ReportServicePaymentWithBodyWithResponse(ctx context.Context, paymentID ServicePaymentPathParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReportServicePaymentResponse, error)
@@ -3585,6 +3784,7 @@ type ClientWithResponsesInterface interface {
 	//
 	// Refusals (errors[].detail): invalid_request (400), service_payment_not_found (404), report_not_allowed (409),
 	// service_payment_changed (409, after one stale retry), report_limit (429).
+	// report_not_allowed (409) is also answered once an approval or refund is requested for the payment.
 	ReportServicePaymentWithResponse(ctx context.Context, paymentID ServicePaymentPathParam, body ReportServicePaymentJSONRequestBody, reqEditors ...RequestEditorFn) (*ReportServicePaymentResponse, error)
 
 	// ListServicesWithResponse performs a GET /services (the `ListServices` operationId) request.
@@ -4413,6 +4613,89 @@ func (r GetTransactionResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetTransactionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ResolveServicePaymentReportResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DataResolveReportResult
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ServicePaymentRefusal
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ServicePaymentRefusal
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ServicePaymentRefusal
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ServicePaymentRefusal
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ServicePaymentRefusal
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *InternalServerError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ResolveServicePaymentReportResponse) GetJSON200() *DataResolveReportResult {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ResolveServicePaymentReportResponse) GetJSON400() *ServicePaymentRefusal {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ResolveServicePaymentReportResponse) GetJSON401() *ServicePaymentRefusal {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ResolveServicePaymentReportResponse) GetJSON403() *ServicePaymentRefusal {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ResolveServicePaymentReportResponse) GetJSON404() *ServicePaymentRefusal {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ResolveServicePaymentReportResponse) GetJSON409() *ServicePaymentRefusal {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ResolveServicePaymentReportResponse) GetJSON500() *InternalServerError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r ResolveServicePaymentReportResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ResolveServicePaymentReportResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ResolveServicePaymentReportResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ResolveServicePaymentReportResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -5341,6 +5624,48 @@ func (c *ClientWithResponses) GetTransactionWithResponse(ctx context.Context, ac
 	return ParseGetTransactionResponse(rsp)
 }
 
+// ResolveServicePaymentReportWithBodyWithResponse performs a POST /admin/service-payments/{paymentID}/reports/resolve (the `ResolveServicePaymentReport` operationId) request,
+// with any type of body and a specified content type.
+//
+// Staff only. Resolves the open customer report on a service payment. The note and the caller are
+// recorded in the payment history; the customer never sees them. Allowed on any status, including refunded.
+// historyLength is the number of history events of the admin detail view the caller read.
+// A repeat of the same request answers 200 with created false and writes nothing.
+// Without the service-payments:admin scope the answer is 403.
+//
+// Refusals (errors[].detail): incorrect routing (400, bad body or historyLength below 1), invalid_note (400), own_payment (403),
+// service_payment_not_found (404), service_payment_changed (409), service_payment_no_open_report (409).
+// Expected states are 4xx; a store or lookup error is 500.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ResolveServicePaymentReportWithBodyWithResponse(ctx context.Context, paymentID ServicePaymentPathParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ResolveServicePaymentReportResponse, error) {
+	rsp, err := c.ResolveServicePaymentReportWithBody(ctx, paymentID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseResolveServicePaymentReportResponse(rsp)
+}
+
+// ResolveServicePaymentReportWithResponse performs a POST /admin/service-payments/{paymentID}/reports/resolve (the `ResolveServicePaymentReport` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Staff only. Resolves the open customer report on a service payment. The note and the caller are
+// recorded in the payment history; the customer never sees them. Allowed on any status, including refunded.
+// historyLength is the number of history events of the admin detail view the caller read.
+// A repeat of the same request answers 200 with created false and writes nothing.
+// Without the service-payments:admin scope the answer is 403.
+//
+// Refusals (errors[].detail): incorrect routing (400, bad body or historyLength below 1), invalid_note (400), own_payment (403),
+// service_payment_not_found (404), service_payment_changed (409), service_payment_no_open_report (409).
+// Expected states are 4xx; a store or lookup error is 500.
+func (c *ClientWithResponses) ResolveServicePaymentReportWithResponse(ctx context.Context, paymentID ServicePaymentPathParam, body ResolveServicePaymentReportJSONRequestBody, reqEditors ...RequestEditorFn) (*ResolveServicePaymentReportResponse, error) {
+	rsp, err := c.ResolveServicePaymentReport(ctx, paymentID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseResolveServicePaymentReportResponse(rsp)
+}
+
 // GetMarketHistoryWithResponse performs a GET /markets/{market}/history (the `GetMarketHistory` operationId) request.
 //
 // Get market history.
@@ -5524,6 +5849,7 @@ func (c *ClientWithResponses) GetServicePaymentWithResponse(ctx context.Context,
 //
 // Refusals (errors[].detail): invalid_request (400), service_payment_not_found (404), report_not_allowed (409),
 // service_payment_changed (409, after one stale retry), report_limit (429).
+// report_not_allowed (409) is also answered once an approval or refund is requested for the payment.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) ReportServicePaymentWithBodyWithResponse(ctx context.Context, paymentID ServicePaymentPathParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReportServicePaymentResponse, error) {
@@ -5542,6 +5868,7 @@ func (c *ClientWithResponses) ReportServicePaymentWithBodyWithResponse(ctx conte
 //
 // Refusals (errors[].detail): invalid_request (400), service_payment_not_found (404), report_not_allowed (409),
 // service_payment_changed (409, after one stale retry), report_limit (429).
+// report_not_allowed (409) is also answered once an approval or refund is requested for the payment.
 func (c *ClientWithResponses) ReportServicePaymentWithResponse(ctx context.Context, paymentID ServicePaymentPathParam, body ReportServicePaymentJSONRequestBody, reqEditors ...RequestEditorFn) (*ReportServicePaymentResponse, error) {
 	rsp, err := c.ReportServicePayment(ctx, paymentID, body, reqEditors...)
 	if err != nil {
@@ -6143,6 +6470,74 @@ func ParseGetTransactionResponse(rsp *http.Response) (*GetTransactionResponse, e
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest InternalServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseResolveServicePaymentReportResponse parses an HTTP response from a ResolveServicePaymentReportWithResponse call
+func ParseResolveServicePaymentReportResponse(rsp *http.Response) (*ResolveServicePaymentReportResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ResolveServicePaymentReportResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DataResolveReportResult
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ServicePaymentRefusal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest InternalServerError
