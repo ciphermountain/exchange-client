@@ -9,6 +9,7 @@ paths:
 
         Refusals (errors[].detail): invalid_request (400), service_payment_not_found (404), report_not_allowed (409),
         service_payment_changed (409, after one stale retry), report_limit (429).
+        report_not_allowed (409) is also answered once an approval or refund is requested for the payment.
       operationId: ReportServicePayment
       security:
         - OAuth2: [write]

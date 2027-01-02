@@ -41,6 +41,14 @@ DataServicePaymentCreateResult:
         properties:
           data:
             $ref: '../schemas/ServicePayments.yaml#/ServicePaymentCreateResult'
+DataResolveReportResult:
+  description: OK
+  content:
+    'application/json':
+      schema:
+        properties:
+          data:
+            $ref: '../schemas/ServicePayments.yaml#/ResolveReportResult'
 ServicePaymentRefusal:
   description: Refused. errors[].detail holds the code listed for this operation.
   content:

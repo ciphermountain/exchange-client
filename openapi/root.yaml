@@ -40,3 +40,5 @@ paths:
     $ref: 'paths/service-payments@{paymentID}.yaml#/paths/~1service-payments~1%7BpaymentID%7D'
   /service-payments/{paymentID}/reports:
     $ref: 'paths/service-payments@{paymentID}reports.yaml#/paths/~1service-payments~1%7BpaymentID%7D~1reports'
+  /admin/service-payments/{paymentID}/reports/resolve:
+    $ref: 'paths/admin-service-payments@{paymentID}reportsresolve.yaml#/paths/~1admin~1service-payments~1%7BpaymentID%7D~1reports~1resolve'
